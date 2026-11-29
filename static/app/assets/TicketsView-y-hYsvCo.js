@@ -1,0 +1,1 @@
+import{$ as e,At as t,I as n,O as r}from"./useApi-BPuI6ZR9-BM-pFei4.js";import{t as i}from"./TicketPanel-C3Nw4mhI.js";import{t as a}from"./index-C39AMADF.js";var o=n({__name:`TicketsView`,setup(n){let o=a();return(n,a)=>(e(),r(i,{staff:!0,"current-user-id":t(o).user?.id??0},null,8,[`current-user-id`]))}});export{o as default};
