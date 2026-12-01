@@ -639,10 +639,12 @@ onMounted(async () => {
                前段墨色、后段古铜；斜梁骑字脚 —— 与页头巨题同一签名（z-10 把字抬到梁上）。
                字号压在两行以内（4xl/5xl）：左栏只有 1fr 宽，6xl 下长问候折成三行，
                整栏会把页脚内容顶出视口（实测 900px 高窗口页脚被裁）。 -->
-          <div class="relative inline-flex max-w-full items-center">
+          <!-- flex + w-fit 让标题始终从眉题下一行的左缘开始，同时按实际文案宽度收束。
+               p 必须清掉 UA 上下边距：它会随大号字号一起膨胀，连斜梁的百分比高度也会算错。 -->
+          <div class="relative flex w-fit max-w-full items-center">
             <span class="title-beam" aria-hidden="true" />
             <p
-              class="relative z-10 max-w-md font-heading text-3xl leading-[1.1] font-bold tracking-[-0.04em] sm:text-4xl lg:text-5xl"
+              class="relative z-10 m-0 max-w-md font-heading text-3xl leading-[1.1] font-bold tracking-[-0.04em] sm:text-4xl lg:text-5xl"
             >
               {{ greeting[0] }}<span style="color: var(--accent-text)">{{ greeting[1] }}</span>
             </p>
