@@ -161,6 +161,30 @@ def content_signature_error(path, ext):
     return _SIGNATURE_MISMATCH_HINT
 
 
+def doc_kind(filename):
+    """预设附带文档的类别：'pdf' / 'image'；没有文件名时 None。
+
+    ⚠️ **判据必须喂 `doc_file`，不能喂 `doc_name`。** 这两个东西的含义不同：
+    `doc_file` 是指向磁盘的那一项（uuid 文件名），`doc_name` 只是给人看的显示名。
+    显示名**可以为空** —— 老数据、或者将来哪条路径只写了 file 没写 name。
+    拿显示名当「这份文档在不在」的判据，就会出现最糟的一种组合：
+    **文件好好躺在盘上、取文档的接口也 200，而界面上连入口都没有**
+    （学生端那颗「查看附带文档」按钮的 v-if 就是 has_doc）。
+    2026-12 实测过这个形状：两条预设的文档都能取到（200 + application/pdf），
+    学生端 has_doc 却是 False。
+
+    前端要它是因为「用 canvas 画还是用 <img>」取决于类别，而这个判断同样
+    不能靠可空的显示名。
+    """
+    name = (filename or '').strip()
+    if '.' not in name:
+        return None
+    ext = name.rsplit('.', 1)[-1].lower()
+    if not ext:
+        return None
+    return 'pdf' if ext == 'pdf' else 'image'
+
+
 def resolve_contained_file(root, filename):
     """把「库里存的那个文件名」还原成 root 目录下的真实路径；出了目录或不存在就 None。
 

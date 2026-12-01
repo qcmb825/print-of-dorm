@@ -689,10 +689,16 @@ export interface PrintPreset {
   /** 这条服务的定价（**元/份**，总价由它乘份数）。null = 不定价，
    *  退回按附带文档的页数走公式估。 */
   preset_price?: number | null
-  /** 附带文档的原始文件名（有值 = 有文档可预览）。 */
+  /** 附带文档的原始文件名 —— **只是显示名，可能为空**。
+   *  千万别拿它判断「有没有文档」或「是 pdf 还是图片」：文档的真相是服务端的
+   *  doc_file（见 utils.doc_kind 那段），所以服务端另外给了 has_doc / doc_kind。 */
   doc_name?: string | null
-  /** 有没有附带文档。服务端算好的布尔，省得每处再判一次 doc_name。 */
+  /** 有没有附带文档。**服务端按 doc_file（文件本身）算好的**，别自己用 doc_name 判 ——
+   *  显示名一空就会出现「文件在、入口没有」，而界面不会报任何错。 */
   has_doc?: boolean
+  /** 附带文档的类别（决定前端用 canvas 画还是 <img> 显示）。
+   *  null = 没有文档。同样来自 doc_file，不是显示名。 */
+  doc_kind?: 'pdf' | 'image' | null
 }
 
 export interface PaperType {

@@ -24,13 +24,22 @@ import { presetDocApi } from '@/api/endpoints'
 
 const props = defineProps<{
   presetId: number
-  /** 原始文件名 —— 这里只用它判断类型（pdf 还是图片），显示名由父级给。 */
+  /** 原始文件名 —— **只用来显示，不要拿它判断类型**（它可能为空）。 */
   docName: string | null
+  /** 文档类别，由服务端按 doc_file 算好（见 utils.doc_kind）。
+   *  有它就优先信它；没有才退回按 docName 的后缀猜（老数据 / 老响应的兜底）。 */
+  docKind?: 'pdf' | 'image' | null
   /** 父级已经拿到的容器宽度（不传就按 640 算）。 */
   width?: number
 }>()
 
-const isPdf = computed(() => (props.docName ?? '').toLowerCase().endsWith('.pdf'))
+const isPdf = computed(() => {
+  if (props.docKind) return props.docKind === 'pdf'
+  //    兜底：老响应没有 doc_kind。**只有这条兜底路才看显示名**，而它恰好是
+  //    「PDF 被当成图片塞进 <img>」的来源 —— <img> 加载 PDF 不报错、不显示、
+  //    也没有任何提示，屏幕上一片空白。所以服务端一旦给了 docKind 就得用它。
+  return (props.docName ?? '').toLowerCase().endsWith('.pdf')
+})
 
 const loading = ref(true)
 const error = ref('')

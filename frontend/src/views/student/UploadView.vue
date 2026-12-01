@@ -1129,6 +1129,8 @@ onMounted(async () => {
             @click="presetDocOpen = true"
           >
             <template #icon><ScanEye :size="12" /></template>
+            <!-- doc_name 是可空的显示名（服务端不会拿它判「有没有」）——
+                 空着就只说「查看附带文档」，别拼出「· 」这种半截话。 -->
             查看附带文档{{ selectedPreset.doc_name ? ` · ${selectedPreset.doc_name}` : '' }}
           </NButton>
         </div>
@@ -1512,7 +1514,7 @@ onMounted(async () => {
       preset="card"
       :bordered="false"
       class="max-w-[860px]"
-      :title="`附带文档 · ${selectedPreset?.doc_name ?? ''}`"
+      :title="selectedPreset?.doc_name ? `附带文档 · ${selectedPreset.doc_name}` : '附带文档'"
       @update:show="(value: boolean) => (presetDocOpen = value)"
     >
       <PresetDocViewer
@@ -1520,6 +1522,7 @@ onMounted(async () => {
         :key="selectedPreset.id"
         :preset-id="selectedPreset.id"
         :doc-name="selectedPreset.doc_name ?? null"
+        :doc-kind="selectedPreset.doc_kind ?? null"
         :width="740"
       />
     </NModal>

@@ -326,7 +326,9 @@ def _preset_dict(row):
         'price_item_label': pricing.format_item_label(
             {'paper': row['item_paper'], 'kind': row['item_kind']}),
         'preset_price': row['preset_price'],
-        'has_doc': bool(row['doc_name']),
+        #    与网页端同一个判据：**看 doc_file（文件在不在），不看 doc_name（显示名可空）**。
+        #    详见 utils.doc_kind 那段 —— 拿显示名判存在，会出现「文件在、入口没有」。
+        'has_doc': bool(row['doc_file']),
     }
 
 
@@ -336,7 +338,7 @@ def _active_presets(conn):
     带上绑定的价目项与定价（v22），理由见 _preset_dict。
     """
     return conn.execute('''
-        SELECT p.id, p.content, p.price_item_id, p.preset_price, p.doc_name,
+        SELECT p.id, p.content, p.price_item_id, p.preset_price, p.doc_file, p.doc_name,
                i.paper AS item_paper, i.kind AS item_kind
         FROM print_presets p
         LEFT JOIN price_items i ON i.id = p.price_item_id

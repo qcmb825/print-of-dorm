@@ -844,6 +844,7 @@ onMounted(load)
         :key="`${docPreview.id}-${docVersion}`"
         :preset-id="docPreview.id"
         :doc-name="docPreview.doc_name ?? null"
+        :doc-kind="docPreview.doc_kind ?? null"
         :width="760"
       />
     </NModal>

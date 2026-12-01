@@ -38,7 +38,7 @@ from config import (BATCH_ORDER_MAX_FILES, PAPER_NAME_MAX, PAPER_REMARK_MAX,
 from db import db_conn, find_paper_type, find_preset
 import pricing
 from security import audit_action, client_ip, security_event
-from utils import content_signature_error, parse_bool_flag, resolve_contained_file
+from utils import content_signature_error, doc_kind, parse_bool_flag, resolve_contained_file
 
 bp = Blueprint('order_options', __name__)
 
@@ -210,7 +210,7 @@ def api_print_options():
     with db_conn() as conn:
         presets = conn.execute('''
             SELECT p.id, p.content, datetime(p.update_time, 'localtime') AS update_time,
-                   p.doc_name, p.price_item_id, p.preset_price,
+                   p.doc_file, p.doc_name, p.price_item_id, p.preset_price,
                    i.paper AS item_paper, i.kind AS item_kind, i.is_active AS item_active
             FROM print_presets p
             LEFT JOIN price_items i ON i.id = p.price_item_id
@@ -246,7 +246,7 @@ def api_print_options():
 
 
 def _preset_public(row):
-    """把一条预设整理成学生端要的形状（附不带附件内容，只带「有没有」）。"""
+    """把一条预设整理成学生端要的形状（不带附件内容，只带「有没有、是什么类型」）。"""
     label = pricing.format_item_label({'paper': row.pop('item_paper', None),
                                        'kind': row.pop('item_kind', None)})
     active = row.pop('item_active', None)
@@ -254,7 +254,14 @@ def _preset_public(row):
     # 绑的这一档被停用了：名字照给，但界面要能提示「这一档已停用」——
     # 学生照价下单、打印员却发现纸不打了，是这条链路里最贵的一种误会。
     row['price_item_stopped'] = bool(row['price_item_id']) and not active
-    row['has_doc'] = bool(row.get('doc_name'))
+    #    ⚠️ **判据是 doc_file，不是 doc_name**（理由见 utils.doc_kind）：
+    #    doc_name 是显示名、可以为空；拿它判「有没有文档」的后果是
+    #    「文件在盘上、接口也取得到，界面上却没有入口」—— 2026-12 实测过。
+    #    doc_file 本身**不发给学生**（它只是磁盘上的 uuid 名，没必要暴露）。
+    kind = doc_kind(row.pop('doc_file', None))
+    row['has_doc'] = kind is not None
+    #    前端要用它决定「canvas 画还是 <img>」，同样不能靠可空的 doc_name 猜。
+    row['doc_kind'] = kind
     return row
 
 
@@ -275,7 +282,8 @@ def api_admin_print_presets():
         # 台账上还写着『还没有人用过』」—— 那句话不报错，只是假的，
         # 而它会直接把人推向「删掉吧，反正没人用」。
         rows = conn.execute('''
-            SELECT p.id, p.content, p.is_active, p.doc_name, p.price_item_id, p.preset_price,
+            SELECT p.id, p.content, p.is_active, p.doc_file, p.doc_name,
+                   p.price_item_id, p.preset_price,
                    datetime(p.create_time, 'localtime') AS create_time,
                    datetime(p.update_time, 'localtime') AS update_time,
                    u.nickname AS author,
@@ -298,7 +306,11 @@ def api_admin_print_presets():
         # has_doc 与学生端那份（_preset_public）**同一个口径**：两边都算一遍的话，
         # 迟早出现「管理端说没文档、学生端却点得开」——而这条差异不报错，
         # 只会在管理员按列表判断「要不要补一份文档」时把他带偏。
-        item['has_doc'] = bool(item.get('doc_name'))
+        # ⚠️ 判据是 doc_file（文件才是真相），不是 doc_name（显示名可空）——
+        # 详见 utils.doc_kind 那段；用错判据的后果是两边**一起**说「没文档」，
+        # 而文件明明在盘上，连管理员都以为从来没传过。
+        item['doc_kind'] = doc_kind(item.get('doc_file'))
+        item['has_doc'] = item['doc_kind'] is not None
         presets.append(item)
     return jsonify({'code': 0, 'presets': presets})
 
