@@ -37,6 +37,21 @@ from urllib.parse import urlsplit
 
 from . import api, config, llm, nlu
 from .onebot import OneBotClient, OneBotError
+from .input_parser import (
+    _COMMAND_HINTS,
+    _EN_ALIAS,
+    _MAX_DIGITS_ARG,
+    _ZH_EXACT,
+    _ZH_FREETEXT,
+    _ZH_PREFIX,
+    _digit_arg,
+    _digit_arg_text,
+    _local_help_lines,
+    extract_attachments,
+    extract_reply,
+    extract_text,
+    parse_command,
+)
 
 # 使用说明**不再本地维护**：服务端存结构（config 里那份 BOT_HELP_SECTIONS），
 # 机器人拿它拼文本、服务端拿它画卡片 —— 两边各存一份必然漂移，而且不报错。
@@ -418,108 +433,6 @@ def reply_help(client, qq, prefix=''):
 
 log = logging.getLogger('printbot')
 
-# ---- 命令面：中文为主，斜杠英文保留作兼容别名 --------------------------------
-# 用户要求以中文命令为主（发「订单」「单号 8」…）；斜杠英文（/orders 等）
-# 是之前就有的写法，留作别名 —— 老用户照旧能用，帮助里只教中文。
-# 中文命令分两类：
-#   - 整词命令（订单/帮助/取消…）：首段必须**完全相等**才算命令，
-#     「订单还没好吗」这种聊天句首段不等于「订单」，不会被误吞；
-#   - 带参命令（单号/打印服务）：允许紧贴参数（「单号1234」），
-#     中文输入不带空格太常见，要求空格等于逼用户改打字习惯。
-_ZH_EXACT = {
-    '帮助': 'help', '说明': 'help', '菜单': 'help',
-    # 偏好：一条总览 + 几条直改（见 reply_settings / reply_pref_set）
-    # 「通知」**不进精确表**：它同时是「设置」的口语说法和「通知 开/关」那条开关命令。
-    # 放进精确表的话，「通知 关」会先被精确匹配吃掉、参数被丢掉 ——
-    # 用户照着帮助里的「通知 开/关」发，得到的却是设置总览（文案与实现对不上）。
-    # 现在：光发「通知」走前缀表、回一句用法；「通知 关」正常改开关。
-    '设置': 'settings', '偏好': 'settings',
-    '订单': 'orders', '我的订单': 'orders', '查订单': 'orders',
-    # 「价目表」：整词命令（「价目表多少钱」不会被误吞，首段不等于它）
-    '价目表': 'price', '价目': 'price',
-    '我的': 'me', '概况': 'me',
-    '公告': 'announce',
-    '工单': 'tickets',
-    '取消': 'cancel',
-}
-_ZH_PREFIX = {
-    # 2026-09-21：用户面前只保留一个标识 —— **单号**（5 位数字、首位非 0，下单时生成）。
-    # 命令词跟着显示名走（两套词会冒出「撤回单号 1234」这种混搭），
-    # 但「单号」留作兼容别名：老消息、老习惯里这么写的还认。
-    #    「取件码」是从前的叫法（改名前的文档、老师傅的口头习惯里都还有）：
-    #    留着当别名，免得老用户一开口就撞「不认识」。
-    '单号': 'code', '取件码': 'code', '取件号': 'code', '查件': 'code',
-    '打印服务': 'preset', '服务': 'preset',
-    # 「撤回」是删除类操作，做成两道口令：撤回 13（给提示）→ 确认撤回 13（执行）。
-    # 两句都走同一条前缀规则，数字紧贴也认（「撤回13」）。
-    '撤回': 'withdraw', '确认撤回': 'withdraw_confirm',
-    # 回复工单：单号紧贴也认（「回复工单3 已经取到了」）
-    '回复工单': 'ticket_reply',
-    # ---- 偏好设置（一条「设置」看总览，几条直改）----
-    # 这些的参数是「开/关」「22:00-08:00」这类非数字，所以只能写成
-    # 「命令 参数」（带空格）—— 紧贴形式按解析规则会被当成聊天句，那正是我们要的。
-    '通知': 'pref_notify', '推送': 'pref_notify',
-    '邮件': 'pref_mail',
-    '免打扰': 'pref_quiet',
-    '隐藏已取件': 'pref_hide', '隐藏完成': 'pref_hide',
-    '卡片': 'pref_card',
-    '每页': 'pref_size',
-    '默认': 'pref_default',
-    '快捷键': 'pref_help',
-}
-# **自由文本**命令：参数是任意一句话，没法用「后面跟数字」来兜边界，
-# 所以要求命令词后面必须有分隔符（空格或冒号）—— 「反馈 黑边」「反馈：黑边」都行，
-# 而「反馈问题的同学请找我」这种聊天句不会被当成工单内容吞掉。
-_ZH_FREETEXT = {
-    '反馈': 'feedback',
-}
-_EN_ALIAS = {'help': 'help', 'orders': 'orders', 'code': 'code',
-             'preset': 'preset', 'cancel': 'cancel', 'me': 'me',
-             'announce': 'announce', 'announcement': 'announce',
-             'withdraw': 'withdraw'}
-
-# 离线兜底帮助里的每条命令 + 一句人话。
-# **命令词必须真的在上面那三张表里**（_local_help_lines 会过滤），
-# 否则就成了「帮助里教了、机器人不认识」——比不给帮助更糟。
-# 也不许写已经删掉的旧流程：打印参数早就改成**一句话说完**（「黑白 2份」），
-# 「先回打印方式、再回份数」那套三连问不存在了。
-_COMMAND_HINTS = (
-    ('订单', '最近的订单和状态（含单号）'),
-    ('单号', '查一张单，例「单号 25124」'),
-    ('撤回', '撤回还没被接单的单（两道口令：「撤回 25124」→「确认撤回 25124」）'),
-    ('打印服务', '看可选的打印服务；「打印服务 2」就是按第 2 条下单'),
-    ('价目表', '当前价目与说明'),
-    ('我的', '单数、累计花费、存储用量'),
-    ('公告', '看当前公告'),
-    ('工单', '看工单进展'),
-    ('反馈', '发起工单，例「反馈 3 号机打出来有黑边」'),
-    ('回复工单', '接着聊，例「回复工单 3 已经取到了」'),
-    ('设置', '看偏好与改法'),
-    ('通知', '「通知 开」/「通知 关」：QQ 取件推送'),
-    ('邮件', '「邮件 开」/「邮件 关」：邮件提醒'),
-    ('免打扰', '「免打扰 22:00-08:00」/「免打扰 关」'),
-    ('每页', '「每页 8」：机器人订单列表一次给几条'),
-    ('默认', '「默认 3 双面 2份」：记住常用的下单参数'),
-    ('取消', '放弃这一批，什么都不下'),
-    ('帮助', '这份说明'),
-)
-
-
-def _local_help_lines():
-    """把 _COMMAND_HINTS 里**解析表真的认识**的命令拼成几行。
-
-    末尾再补一条**不是命令**的说明：这一批的规矩（一次发多份 → 一张单）。
-    它进不了 _COMMAND_HINTS —— 那张表会被「命令词是否被解析表认识」过滤掉，
-    塞进去就被静默滤走了；而不说这一条，学生一口气发三份会以为要拿三个单号。
-    """
-    known = set(_ZH_EXACT) | set(_ZH_PREFIX) | set(_ZH_FREETEXT)
-    lines = ['　「%s」%s' % (word, desc)
-             for word, desc in _COMMAND_HINTS if word in known]
-    lines.append('　发文件：一次最多 %d 份，合成一张单、只给一个单号。'
-                 % config.BATCH_MAX_FILES)
-    return lines
-
-
 # ---- 批量下单：文件怎么收、要求怎么听、什么时候下单 --------------------------
 #
 # 状态：qq → {
@@ -708,68 +621,6 @@ def setup_logging():
     root.addHandler(file_handler)
 
 
-def extract_text(message):
-    """把 OneBot 的 message 字段抽成纯文本。
-
-    消息格式有 string / array 两种（LLBot 配的是 array，但别赌它）：
-    array 的每段长 {'type': 'text', 'data': {'text': '..'}}，
-    图片、文件之类段没有 data.text，拼的时候自然被跳过。
-    """
-    if isinstance(message, str):
-        return message
-    if isinstance(message, list):
-        parts = []
-        for seg in message:
-            if isinstance(seg, dict) and seg.get('type') == 'text':
-                text = (seg.get('data') or {}).get('text')
-                if text:
-                    parts.append(text)
-        return ''.join(parts)
-    return ''
-
-
-def extract_attachments(message):
-    """取消息里的**所有**附件段，返回 [(段类型, 段数据), ...]。
-
-    段类型有两种都要认：
-      - 'file'：QQ 里「发送文件」的附件（pdf / docx 等）；
-      - 'image'：QQ 里直接发的图片。**图片不是文件附件**，段类型不同、
-        data 里的字段也不同（file 是文件名、url 是带 rkey 的下载地址）——
-        只认 'file' 的版本真机上把三张图片当成了「非命令」回帮助文本，
-        这是实测抓出来的教训。
-
-    为什么返回**列表**而不是第一个（2026-09-28 批量改造）：一次选几份文件发出去
-    时，它们会落在同一条消息的多个段里。老版本只取第一个，后面的文件被静默丢掉 ——
-    学生看到「收到 1 份」而自己明明发了 3 份，且没有任何地方会报错。
-    字段名各实现略有出入（file_id / id / file 几种写法），取值留在
-    _fetch_attachment 里按段类型分别处理。
-    """
-    if not isinstance(message, list):
-        return []
-    found = []
-    for seg in message:
-        if isinstance(seg, dict) and seg.get('type') in ('file', 'image'):
-            found.append((seg.get('type'), (seg.get('data') or {})))
-    return found
-
-
-def extract_reply(message):
-    """取「引用回复」指向的那条消息 id；没有引用就 None。
-
-    OneBot v11 的 reply 段是 {'type': 'reply', 'data': {'id': '12345'}}，
-    少数实现把字段写成 message_id —— 两种都认。引用本身**不带被引用的内容**，
-    要拿它的附件名得再调一次 get_msg（见 _quoted_names）。
-    """
-    if not isinstance(message, list):
-        return None
-    for seg in message:
-        if isinstance(seg, dict) and seg.get('type') == 'reply':
-            data = seg.get('data') or {}
-            value = str(data.get('id') or data.get('message_id') or '').strip()
-            return value or None
-    return None
-
-
 def _quoted_names(client, reply_id):
     """被引用那条消息里的附件名，返回 (名单, 是否读成功)。
 
@@ -789,57 +640,6 @@ def _quoted_names(client, reply_id):
         if name:
             names.append(name)
     return names, True
-
-
-def parse_command(text):
-    """解析命令 → (命令, 参数)；不是命令返回 (None, '')。
-
-    认三种写法：`/订单 2`（斜杠+中文）、`订单 2`（纯中文，首段整词匹配）、
-    `/orders 2`（斜杠+英文别名）。**不带斜杠的英文不当命令** ——
-    聊天里冒出个 orders 的概率比中文命令词小得多，不值得冒误吞的风险；
-    带参中文命令允许紧贴（「单号1234」）。
-    """
-    text = (text or '').strip()
-    if not text:
-        return None, ''
-    prefixed = text[:1] in ('/', '／')
-    if prefixed:
-        text = text[1:].strip()
-        if not text:
-            return None, ''
-    parts = text.split(None, 1)
-    head = parts[0].lower() if prefixed else parts[0]
-    rest = parts[1].strip() if len(parts) > 1 else ''
-
-    if prefixed and head in _EN_ALIAS:
-        return _EN_ALIAS[head], rest
-    if head in _ZH_EXACT:
-        return _ZH_EXACT[head], rest
-    # 自由文本命令：命令词后面必须有分隔符（空格/冒号），见上面那张表的说明
-    for word, command in _ZH_FREETEXT.items():
-        if head == word:
-            return command, rest
-        for sep in ('：', ':'):
-            if head.startswith(word + sep):
-                tail = head[len(word) + len(sep):]
-                return command, (tail + (' ' + rest if rest else '')).strip()
-    if prefixed:
-        # 斜杠 + 中文命令（/订单、／单号 8）
-        if head in _ZH_PREFIX:
-            return _ZH_PREFIX[head], rest
-        return None, ''
-    # 纯中文带参命令：允许「单号1234」「撤回13」这种紧贴写法。
-    # 紧贴时要求后面紧跟数字（或没有参数）—— 否则「撤回消息怎么弄」这种
-    # 聊天句会被当成「撤回」命令吞掉。
-    for word, command in _ZH_PREFIX.items():
-        if head == word:
-            return command, rest
-        if head.startswith(word) and len(head) > len(word):
-            tail = head[len(word):]
-            if not tail[:1].isdigit():
-                continue
-            return command, (tail + (' ' + rest if rest else ''))
-    return None, ''
 
 
 # 图片内容嗅探：QQ 图片的文件名经常是 hash.jpg，内容却可能是别的格式，
@@ -1315,30 +1115,6 @@ def _sweep_expired_pending(client):
                 entry['asked_at'] = now
         except OneBotError:
             log.warning('待办提醒发送失败 qq=%s（连接不可用）', qq)
-
-
-# ---- 数字参数的口径 ---------------------------------------------------------
-# 「单号 / 工单号 / 打印服务编号 / 每页条数」原先各处各写一遍 `.isdigit()`：
-#   · **不限长度** —— 一串 200 位数字会原样变成一次跨洋请求（和一条查不到的错误）；
-#   · **放行全角数字** —— `'２５１２４'.isdigit()` 是 True，而服务端只认 ASCII，
-#     于是「单号 ２５１２４」会被当成一个合法参数发出去、回一句「查不到」。
-# 收口成一个判据：ASCII、纯数字、长度 ≤ 12（单号最长形态远小于此，
-# 与 config.QQ_RE 的 12 位上限同一个量级）。
-_MAX_DIGITS_ARG = 12
-
-
-def _digit_arg(argument):
-    """命令里的数字参数 → int；不合法返回 None。"""
-    text = (argument or '').strip()
-    if not (text.isascii() and text.isdigit()) or len(text) > _MAX_DIGITS_ARG:
-        return None
-    return int(text)
-
-
-def _digit_arg_text(argument):
-    """同上，但要原样字符串（查单 / 撤回都按字符串传给服务端）。"""
-    value = _digit_arg(argument)
-    return None if value is None else str(value)
 
 
 def _site_hint(resp):

@@ -51,6 +51,12 @@ from config import (
 from db import (db_conn, files_for_orders, find_preset, find_printer, get_db,
                 get_pickup_info, insert_order_row, log_order_event)
 from mail import user_mailbox
+from order_creation import (
+    batch_order_filename,
+    create_order_from_saved_files as _create_order_from_saved_files,
+    describe_print_options,
+    insert_order_files_with_options,
+)
 import pricing
 from printer_worker import enqueue_dispatch
 from security import audit_action, client_ip, hit_limit, rate_limited, security_event
@@ -340,6 +346,19 @@ _ORDER_SELECT = '''
 '''
 
 
+def _apply_owner_contact(item):
+    """统一列表与详情的联系方式展示，并计算能否推导出邮箱。"""
+    owner_qq = item.pop('owner_qq', None)
+    item['owner_mailbox_missing'] = user_mailbox({
+        'qq': owner_qq,
+        'contact_type': item.get('owner_contact_type'),
+        'contact': item.get('owner_contact'),
+    })[0] is None
+    if owner_qq:
+        item['owner_contact_type'] = 'qq'
+        item['owner_contact'] = owner_qq
+
+
 def decorate_orders(rows, my_id, is_super, files_by_order=None):
     """把若干行订单补成响应体（列表和按码核对共用同一份填充逻辑）。
 
@@ -379,29 +398,7 @@ def decorate_orders(rows, my_id, is_super, files_by_order=None):
         item['owner_nickname'] = display_name(item['owner_nickname'], item.pop('owner_status', None))
         item['claimer_nickname'] = display_name(item['claimer_nickname'], item.pop('claimer_status', None))
         item['pricer_nickname'] = display_name(item['pricer_nickname'], item.pop('pricer_status', None))
-        # owner_contact_type / owner_contact 是给「联系不上就手动喊人」用的：
-        # 取件提醒发不出去的那一档（学生填的是微信号，没有邮箱可发），
-        # 订单台会把这个单标出来，而管理员光看昵称和宿舍是找不到人的。
-        # 这两个字段只在这一条管理端接口上给，学生自己的 /api/my-orders 不给 ——
-        # 那边他自己知道自己的联系方式，多回一份没有用处、只是多一个外泄面。
-        #
-        # 「推不推得出邮箱」由服务端算，前端不镜像这套规则：镜像的代价是必然漂移 ——
-        # QQ_RE / EMAIL_RE 哪天改一个字，前端那份不会跟着改，
-        # 界面就会标出「需人工通知」而邮件其实发得出去（或者反过来），
-        # 而且两边都不报错。判定直接用发信那一路的同一函数，只有一份规则。
-        owner_qq = item.pop('owner_qq', None)
-        item['owner_mailbox_missing'] = user_mailbox({
-            'qq': owner_qq,
-            'contact_type': item['owner_contact_type'],
-            'contact': item['owner_contact'],
-        })[0] is None
-        if owner_qq:
-            #    有 QQ 就顶上展示位（QQ 是必填字段、也是最能找到人的通道）。
-            #    **详情接口（api_order_detail）做着同一件事** —— 有一段时间只有
-            #    这里顶、详情不顶，同一单两处看到的联系方式对不上。改口径
-            #    两处一起改，别让它们再分叉。
-            item['owner_contact_type'] = 'qq'
-            item['owner_contact'] = owner_qq
+        _apply_owner_contact(item)
         orders.append(item)
     return orders
 
@@ -526,11 +523,8 @@ ORDER_FILE_OPTION_COLUMNS = ('color_type', 'duplex', 'copies', 'price_item_id',
 def _row_field(row, name, default=None):
     """从 sqlite3.Row 或 dict 里取一个字段，没有就返回 default。
 
-    为什么需要它：读订单文件清单有两个数据源 —— 本模块的 `files_with_options`
-    （带 v24 的新列）与 `db.files_for_orders`（只有文件清单本身那几列）。
-    对 Row 取一个不存在的键抛的是 **IndexError**（不是 KeyError），
-    而它会被当成「这张单坏了」。取不到就当「这一版没给这几个字段」，
-    展示层按「本行为空再回落订单级」读，老单照旧正常。
+    sqlite3.Row 缺少列时抛 IndexError；展示层把缺列与 NULL 都当作
+    「沿用订单级」，以兼容迁移中途和旧形状的行。
     """
     try:
         keys = row.keys()
@@ -545,297 +539,16 @@ def _row_field(row, name, default=None):
 
 
 def files_with_options(conn, order_ids):
-    """按订单取文件清单，**带 v24 的逐份参数快照**，返回 {order_id: [行, ...]}。
-
-    与 `db.files_for_orders` 的唯一区别：这里把 color_type / duplex / copies /
-    price_item_id / price_item_name / paper_name / paper_remark 也取出来。
-    为什么另写一个而不是把 db 那个改宽：新列回答的是「这一份怎么打」，
-    读它的只有三处展示（订单台列表、详情页、我的订单）；下载 / 撤回 / 配额
-    只需要文件路径 —— 两拨需求分开取，谁都不会被对方的改动牵着走。
-    逐份参数漏掉的症状是**静默回落订单级**：一单里两份彩色三份黑白会显示成
-    整单同一个参数，没有任何报错。
-
-    NULL 是有意义的（v24 之前的老单、以及整单一套参数的新单）：**原样给 NULL**，
-    不要在这里替它填订单级的值 —— 填了就再也分不清「这一份真的是单面」
-    和「这一份没有自己的参数」，详情页也就没法如实标出「沿用订单级」。
-    """
-    grouped = {}
-    ids = [int(value) for value in order_ids if value is not None]
-    if not ids:
-        return grouped
-    # 分批拼 IN：与 db.files_for_orders 同一个理由（SQLite 的参数个数上限）。
-    for start in range(0, len(ids), 400):
-        chunk = ids[start:start + 400]
-        placeholders = ','.join('?' * len(chunk))
-        rows = conn.execute(
-            'SELECT id, order_id, filename, file_path, size, pages, sort_order, '
-            + ', '.join(ORDER_FILE_OPTION_COLUMNS)
-            + ' FROM order_files WHERE order_id IN (%s) ORDER BY order_id, sort_order, id'
-            % placeholders, chunk).fetchall()
-        for row in rows:
-            grouped.setdefault(row['order_id'], []).append(row)
-    return grouped
-
-
-def batch_order_filename(entries):
-    """一单多文件时写进 orders.filename 的那一句话。
-
-    单文件就是原文件名（老单、老链接、搜索全都照旧）；多文件写成
-    「第一份 等 N 份文件」—— 这个字符串会出现在订单台、邮件、数据卡、
-    搜索结果里，那些地方都要能一眼看出「这不是一份文件」。
-
-    第一份的名字截到 60 字：它是学生的输入，而这个字段一直是短展示字段。
-    真正的清单在 order_files 里，一个字都不截。
-    """
-    if not entries:
-        return ''
-    if len(entries) == 1:
-        return entries[0]['name']
-    return '%s 等 %d 份文件' % (entries[0]['name'][:60], len(entries))
-
-
-def insert_order_files_with_options(conn, order_id, files):
-    """登记这一单的文件清单，**连每份自己的打印参数一起写**（不 commit，事务归调用方）。
-
-    每份自己的参数（v24 加的那七列）必须和清单一起写：分两处写、或者漏写其中一列，
-    那七列会静默是 NULL，而 NULL 在这里的意思是「沿用订单级」，于是
-    「两份彩色三份黑白」会被读成一整单同一档，一个字都不报。
-    所以这张单的清单在这里一条 INSERT 写完。
-
-    files = [{'filename', 'file_path', 'size', 'pages', 'color_type', 'duplex',
-              'copies', 'price_item_id', 'price_item_name', 'paper_name',
-              'paper_remark'}, ...]，顺序即展示顺序（sort_order 取下标）。
-    后七个是**这一份**的快照：管理员三个月后改价目表，这一单当时用什么纸、
-    按什么名目算钱，不能跟着变。
-    """
-    for index, entry in enumerate(files):
-        conn.execute('''
-            INSERT INTO order_files (order_id, filename, file_path, size, pages, sort_order,
-                                     color_type, duplex, copies, price_item_id,
-                                     price_item_name, paper_name, paper_remark)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (order_id, entry.get('filename') or '', entry.get('file_path') or '',
-              entry.get('size'), entry.get('pages'), index,
-              entry.get('color_type'), entry.get('duplex'), entry.get('copies'),
-              entry.get('price_item_id'), entry.get('price_item_name'),
-              entry.get('paper_name'), entry.get('paper_remark')))
+    """兼容旧调用名；逐份参数快照由公共仓储统一查询。"""
+    return files_for_orders(conn, order_ids)
 
 
 def create_order_from_saved_files(entries, color, duplex, remark, copies,
                                   item=None, source=ORDER_SOURCE_WEB):
-    """把**一组已经完整落盘的文件**登记成一张订单，返回 (order_id, pickup_code, est_price)。
-
-    entries = [{'name': 原始文件名, 'path': 落盘绝对路径, 'size': 字节数,
-                'item': 价目项行（可选）, 'copies': 份数（可选）,
-                'duplex': 单双面（可选）}, ...]，
-    至少一份、顺序即展示顺序。单文件那条路传一个元素的列表，走的是同一段代码 ——
-    批量打印（QQ 一次发几份、网页一次选几份）和单份打印在库里长得一样：
-    一张订单 + 一份或多份 order_files 记录。
-
-    **一次提交 = 一张订单 = 一个单号**（v24）。每份文件可以带自己的档位 / 份数 /
-    单双面（entries 里那三个键），没带就回落到下面那几个参数上 ——
-    直传、分片合并、机器人单文件三条老路只传 name / path / size，
-    所以它们的行为一个字都没变。「参数不同就拆成几张单」是**前端**的旧做法，
-    服务端从来只按「传进来的这一批」建一张单，现在也仍然如此。
-
-    直传（/api/upload）、预上传批量（/api/order/prepared）、分片合并、
-    机器人批量（/api/bot/order/batch）全都走这里 —— 写库失败回滚、删孤儿文件的
-    动作就只有一份。复制成几份的话，哪天改了其中一处，症状会是
-    「直传的订单正常，机器人下的订单缺字段」，而这种差异光看页面很难发现。
-
-    调用方负责：扩展名已过白名单、文件已完整落盘、参数已清洗。
-    写库失败时本函数会把**所有**已落盘的文件一起删掉再抛异常 —— 订单没建成，
-    那些文件就是垃圾，留着只会占磁盘、让运维以为它们属于某个订单。
-    ⚠️ 这几份文件必须**同生共死**：只删一半的话，剩下那份没有订单认领，
-    而清理机制扫的是「订单指着的文件」，它永远不会被收走。
-
-    初始状态是「待计费」而不是「待打印」：新单要先等管理员看过文件、标好价格，
-    才回到待打印池。所有下单路径都走这个函数，所以状态只在这里定一次，
-    不会出现「分片传的单能直接接、直传的单卡住」这种一半对一半错的情形。
-
-    item 是已校验过的价目项（price_items 的一行），没选就是 None。
-    它的纸张名与备注**抄进订单**而不是只存 id：管理员随时能改价目表，
-    只存 id 的话，三个月前那一单的「用什么纸」会跟着今天的改动一起变。
-    ⚠️ 快照仍然写进**老的 paper_name / paper_remark / color_type 三列**（而不是新开三列）：
-    订单台、详情页、邮件、数据卡、看板都在读它们 —— 沿用老列，那五处展示一行都不用改，
-    而新老订单看起来也完全一致。新加的只有「选的是哪一行」这两个
-    （price_item_id / price_item_name）。
-
-    source 是这一单从哪条路下的（网页 / 机器人）。**由调用方声明，不从请求体里读** ——
-    让客户端自己填，等于把「这单是机器人下的」变成一句可以让别人代说的话。
-
-    **预估价在这里算**（不是在外面）：所有下单路径都走这个函数，
-    写在这里才不会有「机器人下的单没有预估价」这种一半生效的情形。
-    页数是**所有文件页数之和**（打印员按总页数算钱、也按总页数打），
-    每个文件自己的页数另存在 order_files.pages 里。页数读不出来、规则没启用、
-    解析出错都只是「这单没有预估价」，绝不因此让下单失败（见 pricing 模块注释）。
-    """
-    entries = list(entries or [])
-    if not entries:
-        raise ValueError('create_order_from_saved_files 至少需要一份文件')
-    # **每一份文件自己的参数**（v24）。判据是 `'item' in entry` 而不是
-    # `entry.get('item')`：显式给 None 的意思是「这一份不选档」，
-    # 与「根本没给这个键、请沿用函数参数」是两件事 —— 后者是三条老路的形状。
-    plans = []
-    for entry in entries:
-        plan_item = entry['item'] if 'item' in entry else item
-        plan_duplex = pricing.normalize_duplex(
-            entry['duplex'] if entry.get('duplex') else duplex)
-        plan_copies = copies if entry.get('copies') is None else entry.get('copies')
-        try:
-            plan_copies = int(plan_copies)
-        except (TypeError, ValueError):
-            plan_copies = 1
-        if plan_copies < 1:
-            plan_copies = 1
-        #    这一档不支持双面却传了 double：按单面算。
-        #    落库的 duplex 必须与计价那一档一致，否则账单上写着「双面」、钱按单面收。
-        #    ⚠️ 这是**兜底**，正常路径上不该发生：resolve_price_item /
-        #    resolve_preset_item 现在会当场报「这一档只支持单面，改成单面或换一档」
-        #    让操作人自己选（静默降级等于替他改了要打的东西）。四个现有调用方
-        #    都先过了那两个函数，所以这里只在「有人直调本函数」时才会命中 ——
-        #    那种情形下不可以抛异常（会把老客户端变成 500），但**必须留痕**：
-        #    不留痕就是一条「要双面、打单面、账记单面」的静默改参。
-        #    **没选档（item 为 None）时不动它**：没有档位就没有「支不支持双面」可问，
-        #    而老前端 / 机器人单文件那条路本来就只靠这个参数（校验在 parse_copies
-        #    与表单那一步做过）—— 在这里降级等于把它们传的 double 悄悄吃掉。
-        if plan_duplex == 'double' and plan_item and not pricing.supports_duplex(plan_item):
-            logger.warning('建单兜底：档位「%s」不支持双面，第 %s 份的 duplex 已降为 single —— '
-                           '正常路径应由 resolve_price_item/resolve_preset_item 先报错拦住',
-                           pricing.format_item_label(plan_item), len(plans) + 1)
-            plan_duplex = 'single'
-        plan_color = entry.get('color')
-        if plan_color not in ('black', 'color'):
-            plan_color = color if color in ('black', 'color') else 'black'
-        plans.append({'item': plan_item, 'copies': plan_copies,
-                      'duplex': plan_duplex, 'color': plan_color})
-    conn = None
-    try:
-        conn = get_db()
-        total_pages = 0
-        notes = []
-        for entry in entries:
-            pages, note = pricing.count_pages(entry['path'], entry['name'])
-            entry['pages'] = pages
-            notes.append('%s=%s' % (entry['name'],
-                                    pages if pages is not None else note))
-            if pages:
-                total_pages += pages
-            # 缺 size 的在这里补一次 stat：直传、分片合并、机器人单文件这三条老路
-            # 调过来时只带 name + path，于是 order_files.size 一直是 NULL ——
-            # 而批量那条路有值。同一个字段出现三种表现（列表里空着、详情页靠 stat
-            # 兜底、批量单有值），谁也说不清「大小」到底有没有存。
-            # 在**这里**兜底而不是去改那三个调用点：它是一张单所有文件的唯一入口，
-            # 补在入口上，将来任何新路都不可能再漏。
-            if not entry.get('size'):
-                size_path = entry.get('path')
-                try:
-                    entry['size'] = os.path.getsize(size_path) if size_path else None
-                except OSError:
-                    # 文件刚被挪走/删掉（并发清理）时不当成错误：大小只影响展示，
-                    # 而这一单的页数、金额、文件清单都已经有了。
-                    entry['size'] = None
-        # 一份都数不出来就是「没有页数」（而不是 0 页）：0 会一路算出一个
-        # 「0 元」的预估价，而那个数比「算不出」更容易让人当真。
-        pages_for_estimate = total_pages or None
-        #    预估走**按份**那条路（estimate_for_files）：每份的页数 × 份数 × 自己那一档
-        #    的单价，相加之后再只加一次 base_fee。单份时它与 estimate_for_order
-        #    逐项等价（同一个公式），多份时才看得出差别 —— 用整单一个档位去乘
-        #    所有份的页数，就等于替学生把「两份彩色的部分」按黑白算了。
-        est_price, _est_files, est_reason = pricing.estimate_for_files(conn, [
-            {'pages': entry.get('pages'), 'copies': plan['copies'],
-             'duplex': plan['duplex'], 'item': plan['item']}
-            for entry, plan in zip(entries, plans)
-        ])
-        if est_price is None:
-            # 记一句为什么没估出来就够，别把 note 写进库：
-            # 它是给人看的一句话，不是订单的属性，界面上的「预估」两个字已经说明了一切。
-            logger.info('订单预估价为空（%s / %s）：文件=%s', '，'.join(notes), est_reason,
-                        batch_order_filename(entries))
-
-        # ---- 订单级的汇总值（逐份的真相在 order_files 里）----------------------
-        #   这四组值回答的是「整单怎么打」，打印员和订单台只看这一行：
-        #   · duplex：全部相同 → 该值；不同 → config.DUPLEX_MIXED（'mixed'）。
-        #     打印员照这一列准备纸，标错代价很大：一份双面标成单面，会被打成两张。
-        #   · copies：**总份数**（Σ 每份份数）。订单台写「N 份」时，它必须等于
-        #     这一单实际要打出来几份 —— 写第一份的份数会让打印员少打。
-        #   · color_type：**第一份**的颜色（老列一直是「主文件」口径，见下面）。
-        #     颜色混合不影响怎么打（逐份明细里看得见），所以这里不另立一个 mixed。
-        #   · price_item_id / price_item_name / paper_name / paper_remark：
-        #     **第一份**的快照，与 filename / file_path 同一个语义 ——
-        #     邮件、数据卡、看板都在读这几列，它们要的是一句能打印出来的摘要。
-        #     ⚠️ 逐份以 order_files 为准，不要拿这几列去反推每一份。
-        duplexes = {plan['duplex'] for plan in plans}
-        order_duplex = duplexes.pop() if len(duplexes) == 1 else DUPLEX_MIXED
-        total_copies = sum(plan['copies'] for plan in plans)
-        first = plans[0]
-        first_color = pricing.item_color(first['item']) if first['item'] else first['color']
-        order_id, pickup_code = insert_order_row(conn, {
-            'user_id': g.user['id'],
-            'filename': batch_order_filename(entries),
-            # 第一份的路径仍然写进老列：老下载链接、老脚本、以及「这一单的主文件」
-            # 这类读法都还认它。清单以 order_files 为准（见 db 的 v23 注释）。
-            'file_path': entries[0]['path'],
-            'color_type': first_color,
-            'duplex': order_duplex,
-            'remark': remark,
-            'status': ST_UNPRICED,
-            'copies': total_copies,
-            # 纸张三列现在来自价目项（老的 paper_type_id 不再写：纸张已经并进价目表了，
-            # 留着它会指向一张与新单无关的表）。备注抄的是价目项的 note ——
-            # 那是"这一单的附加要求"（塑封 +2.61 这类），打印员要看到。
-            # v24：这是**第一份**的快照（老列语义），逐份看在 order_files 里。
-            'paper_type_id': None,
-            'paper_name': first['item']['paper'] if first['item'] else None,
-            'paper_remark': first['item']['note'] if first['item'] else None,
-            'price_item_id': first['item']['id'] if first['item'] else None,
-            'price_item_name': pricing.format_item_label(first['item']) if first['item'] else None,
-            'source': source,
-            'est_price': est_price,
-            #    页数只在**真的估出价**时才存：存一个「读了 12 页、但算出来是 0」
-            #    的孤零零数字，界面上会显示「按 12 页估」却又没有价格，读的人
-            #    只会以为价格丢了。
-            'est_pages': pages_for_estimate if est_price is not None else None,
-        })
-        insert_order_files_with_options(conn, order_id, [
-            {'filename': entry['name'], 'file_path': entry['path'],
-             'size': entry.get('size'), 'pages': entry.get('pages'),
-             #    逐份的参数快照。NULL 在这里是「沿用订单级」的意思 ——
-             #    但新单既然逐份都算出来了，就如实写进去（老单仍然是 NULL）。
-             'color_type': pricing.item_color(plan['item']) if plan['item'] else plan['color'],
-             'duplex': plan['duplex'],
-             'copies': plan['copies'],
-             'price_item_id': plan['item']['id'] if plan['item'] else None,
-             'price_item_name': pricing.format_item_label(plan['item']) if plan['item'] else None,
-             'paper_name': plan['item']['paper'] if plan['item'] else None,
-             'paper_remark': plan['item']['note'] if plan['item'] else None}
-            for entry, plan in zip(entries, plans)
-        ])
-        # 留痕和订单在同一个事务里。订单落了库却没有「谁什么时候传的」这一条，
-        # 详情页的操作记录就得从半路开始讲 —— 而第一条恰恰是最该有的那条。
-        # 多文件时写明是几份：留痕是事后复查的凭证，「这一单当初交上来几份」
-        # 正是管理员核对实物时要问的第一个问题。
-        log_event(order_id, ORDER_LOG_CREATE,
-                  '上传文件「%s」并提交打印%s'
-                  % (batch_order_filename(entries),
-                     describe_print_options(total_copies, first['item'], plans)),
-                  conn=conn)
-        conn.commit()
-        return order_id, pickup_code, est_price
-    except Exception:
-        if conn is not None:
-            conn.rollback()
-        for entry in entries:
-            save_path = entry.get('path')
-            if save_path and os.path.exists(save_path):
-                try:
-                    os.remove(save_path)
-                except OSError:
-                    logger.warning('清理孤儿文件失败: %s', os.path.basename(save_path))
-        raise
-    finally:
-        if conn is not None:
-            conn.close()
+    """保留各路由使用的旧签名，把请求操作人显式交给建单服务。"""
+    return _create_order_from_saved_files(
+        entries, color, duplex, remark, copies, item=item, source=source, actor=g.user,
+    )
 
 
 def create_order_from_saved_file(original_name, save_path, color, duplex, remark, copies,
@@ -853,40 +566,6 @@ def create_order_from_saved_file(original_name, save_path, color, duplex, remark
     return create_order_from_saved_files(
         [{'name': original_name, 'path': save_path, 'size': size}], color, duplex,
         remark, copies, item, source)
-
-
-
-def describe_print_options(copies, item, plans=None):
-    """把打印选项拼成一句给人看的补充说明，给操作留痕用。
-
-    留痕是**事后复查的凭证**，所以它必须自洽：当时是几份、按哪一档价目打的，
-    读这句话就能知道，不需要再去 JOIN 一张可能已经被改过的价目表。
-
-    v24 起一单里的几份可以各有一套参数，那时**不能**只报订单级那一套：
-    订单级的份数是总份数、单双面可能是 mixed，照原句写会得到
-    「，5 份，价目项「A4 70g · 黑白」」这种把另外四份抹掉的话。多份时按
-    「N 份文件，共 M 份，…」的格式说，并且只分两种情况：
-      · 每份参数全同 → 照实说一遍那一档（它真的就是一套参数）；
-      · 不一样 → 「混合参数（逐份见文件清单）」。
-    故意不写「第 1 份的参数是…」：那会被读成「其余几份不一样」，
-    而实际可能只是同参数的多份。
-    """
-    if not plans or len(plans) <= 1:
-        parts = []
-        if copies is not None:
-            parts.append('%s 份' % copies)
-        if item:
-            parts.append('价目项「%s」' % pricing.format_item_label(item))
-        return ('，' + '，'.join(parts)) if parts else ''
-    signature = {(plan['copies'], plan['duplex'],
-                  plan['item']['id'] if plan['item'] else None) for plan in plans}
-    head = '，%d 份文件，共 %s 份' % (len(plans), copies)
-    if len(signature) > 1:
-        return head + '，混合参数（逐份见文件清单）'
-    only = plans[0]['item']
-    if only:
-        return head + '，每份都是价目项「%s」' % pricing.format_item_label(only)
-    return head + '，没选价目项'
 
 
 
@@ -1461,21 +1140,7 @@ def api_order_detail(order_id):
             return jsonify({'code': 404, 'msg': '订单不存在'}), 404
 
         detail = dict(row)
-        #    联系方式与订单台列表（decorate_orders）**同一口径**：QQ 是必填字段、
-        #    也是最能找到人的通道，填了就用它顶上展示位。曾经列表顶、详情不顶，
-        #    同一单两处看到的联系方式不一样 —— 管理员在列表看到 QQ、进详情
-        #    看到学生自填的微信号，两头对不上（而这段注释原先哪儿都没有，
-        #    像是两处各写各的）。mailbox_missing 也在这里算一份，
-        #    与列表用同一个判定函数（user_mailbox）。
-        owner_qq = detail.pop('owner_qq', None)
-        detail['owner_mailbox_missing'] = user_mailbox({
-            'qq': owner_qq,
-            'contact_type': detail.get('owner_contact_type'),
-            'contact': detail.get('owner_contact'),
-        })[0] is None
-        if owner_qq:
-            detail['owner_contact_type'] = 'qq'
-            detail['owner_contact'] = owner_qq
+        _apply_owner_contact(detail)
         # file_path 只用来回一个「文件还在不在、多大」，拿到结果就地丢掉 ——
         # 服务器绝对路径没有任何理由进响应体（下载接口那边是同一口径）。
         #

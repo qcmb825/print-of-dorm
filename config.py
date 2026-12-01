@@ -1034,7 +1034,7 @@ SMTP_USER = os.getenv('SMTP_USER', '').strip()
 SMTP_PASSWORD = os.getenv('SMTP_PASSWORD', '').strip()
 
 # 加密方式：ssl（465，连上就是 TLS）/ starttls（587，先说hello再升级）/ none（只在本地调试用）。
-# 和 UI_MODE 一个套路：拼错的值不报错、只静默按默认走，很难发现，所以这里主动记一条 error。
+# 拼错的值只静默按默认走很难发现，所以这里主动记一条 error。
 SMTP_SECURITY = os.getenv('SMTP_SECURITY', 'ssl').strip().lower()
 
 if SMTP_SECURITY not in ('ssl', 'starttls', 'none'):
@@ -1094,20 +1094,6 @@ LOGIN_LOCK_SECONDS = max(1, env_int('LOGIN_LOCK_SECONDS', 300))
 
 # 调试开关。生产环境必须为 false，调试器会暴露源码，还留了任意代码执行的口子
 DEBUG_MODE = env_bool('DEBUG', False)
-
-
-# 前端界面版本。两套界面共用同一套 /api 接口，区别只在外壳：
-#   classic —— templates/index.html，单文件 Jinja 模板（樱花主题）
-#   vue     —— static/app/，Vue 3 构建产物
-#   random  —— 每个浏览器会话随机挑一套（默认）
-#
-# 这里给的只是默认值：app.py 的 _pick_ui() 里 ?ui= 参数优先级更高。
-# 拼错的值不会报错、只会静默按 random 走，很难发现，所以这里主动记一条 error。
-UI_MODE = os.getenv('UI_MODE', 'random').strip().lower()
-
-if UI_MODE not in ('classic', 'vue', 'random'):
-    logger.error('UI_MODE=%s 不是有效值，只认 classic / vue / random，已按 random 处理', UI_MODE)
-    UI_MODE = 'random'
 
 
 

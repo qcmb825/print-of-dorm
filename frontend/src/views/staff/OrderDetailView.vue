@@ -45,6 +45,7 @@ import {
   priceLabel,
   shortTime,
 } from '@/utils/format'
+import { resolveOrderFileParams } from '@/utils/orderFiles'
 
 const route = useRoute()
 const router = useRouter()
@@ -139,22 +140,16 @@ const specFields = computed<Field[]>(() => {
  *  重复念一遍纸名与颜色 —— 否则一行里会出现两次「黑白」。 */
 function fileParamLine(file: OrderDetailFile): string {
   const item = order.value
-  const itemName = file.price_item_name ?? item?.price_item_name ?? null
-  const paper = file.paper_name ?? item?.paper_name ?? null
-  const color = file.color_type ?? item?.color_type ?? null
-  const duplex = file.duplex ?? item?.duplex ?? null
-  const copies = file.copies ?? item?.copies ?? null
+  const params = resolveOrderFileParams(item ?? {}, file)
   const bits: string[] = []
-  if (itemName) {
-    bits.push(itemName)
+  if (params.priceItemName) {
+    bits.push(params.priceItemName)
   } else {
-    bits.push(paper ?? '—')
-    bits.push(color ? COLOR_TYPE_LABEL[color] : '—')
+    bits.push(params.paperName ?? '—')
+    bits.push(params.colorType ? COLOR_TYPE_LABEL[params.colorType] : '—')
   }
-  // 订单级可能是 'mixed'（各份不同）：单份自己的 duplex 只会是 single / double，
-  // 这里只用来展示，不拿它去查价格。
-  bits.push(duplex ? DUPLEX_LABELS[duplex] : '—')
-  bits.push(copies === null || copies === undefined ? '—' : copiesLabel(copies))
+  bits.push(params.duplex ? DUPLEX_LABELS[params.duplex] : '—')
+  bits.push(params.copies === null ? '—' : copiesLabel(params.copies))
   return bits.join(' · ')
 }
 

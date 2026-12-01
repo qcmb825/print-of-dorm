@@ -16,6 +16,7 @@ import { NButton, NModal, NRadioButton, NRadioGroup, NSelect, useMessage } from 
 import { ApiError } from '@/api/client'
 import { staffOrderApi } from '@/api/endpoints'
 import { copiesLabel, fullTime, pickupCodeLabel } from '@/utils/format'
+import { resolveOrderFileParams } from '@/utils/orderFiles'
 import type { ColorType, OrderDuplex, PrinterStatus } from '@/api/types'
 import { showReceipt } from '@/composables/transition-receipt'
 
@@ -99,32 +100,32 @@ function buildParamRows(order: DispatchOrder | null): void {
     paramRows.value = []
     return
   }
-  const defaultColor = (value: ColorType | null | undefined): ColorType =>
-    value ?? ((order.color_type === 'color') ? 'color' : 'black')
-  const defaultDuplex = (value: 'single' | 'double' | null | undefined): 'single' | 'double' =>
-    value ?? ((order.duplex === 'double') ? 'double' : 'single')
   const files = order.files ?? []
   if (files.length) {
-    paramRows.value = files.map((file, index) => ({
-      key: file.id,
-      index: index + 1,
-      filename: file.filename,
-      pages: file.pages ?? null,
-      copies: copiesLabel(file.copies ?? order.copies),
-      color_type: defaultColor(file.color_type),
-      duplex: defaultDuplex(file.duplex),
-    }))
+    paramRows.value = files.map((file, index) => {
+      const params = resolveOrderFileParams(order, file)
+      return {
+        key: file.id,
+        index: index + 1,
+        filename: file.filename,
+        pages: file.pages ?? null,
+        copies: copiesLabel(params.copies),
+        color_type: params.colorType ?? 'black',
+        duplex: params.duplex ?? 'single',
+      }
+    })
     return
   }
   // 老单没有 order_files 行：按「一单一份」渲染，file_id 用 0 对号（后端同款约定）。
+  const params = resolveOrderFileParams(order)
   paramRows.value = [{
     key: 0,
     index: 1,
     filename: order.filename || '预设打印服务',
     pages: null,
-    copies: copiesLabel(order.copies),
-    color_type: defaultColor(null),
-    duplex: defaultDuplex(null),
+    copies: copiesLabel(params.copies),
+    color_type: params.colorType ?? 'black',
+    duplex: params.duplex ?? 'single',
   }]
 }
 

@@ -7,7 +7,7 @@ import socket
 import secrets
 from datetime import timedelta
 from pathlib import Path
-from flask import (Flask, abort, g, jsonify, make_response, render_template,
+from flask import (Flask, abort, g, jsonify, make_response,
                    request, send_from_directory, session)
 from flask_cors import CORS
 
@@ -37,7 +37,6 @@ from config import (
     START_MAX_ATTEMPTS,
     START_RETRY_SECONDS,
     STATUS_ACTIVE,
-    UI_MODE,
     UPLOAD_FOLDER,
     _BIND_IN_USE_CODES,
     _BIND_NO_ADDRESS_CODES,
@@ -327,41 +326,6 @@ def log_request(resp):
 
 
 
-# 两套前端的标识，同时也是 ?ui= 参数的合法取值。
-# 改这两个字符串等于改对外接口（书签、教程里都会写），中途不要重命名。
-UI_CLASSIC = 'classic'
-UI_VUE = 'vue'
-UI_CHOICES = (UI_CLASSIC, UI_VUE)
-
-
-# 【总开关】界面版本切换目前关掉了，全站只跑新版（vue）。
-#
-# 关它的原因不是经典版坏了，而是「同时维护两套外壳」这件事本身有代价：
-# 每加一个功能（比如这套计费流程、注册时的身份审核）都得写两遍，
-# 而漏掉一套不会报错，只会表现成「随机分到老界面的那一半用户点不到这个按钮」
-# —— 这种故障得靠用户来报才会发现。先把精力集中在一套上，切换先锁死。
-#
-# 做成常量而不是「把代码删掉」：删掉之后想找回经典版就得翻提交历史，
-# 而这里改一行 True 就全回来了（classic 的那条分支和模板都还在，没动）。
-# 顺带看清楚了锁的到底是什么 —— 锁的是「选择」，不是「代码」。
-#
-# ⚠️ 这一行改 True 之前，先补上下面这些缺口。经典版最后一次跟进新功能是在
-#    计费与身份审核之前，所以它现在不认识：
-#      · 计费 —— 订单从「待计费」开始、由接单人填金额。老界面里既没有这一档
-#        状态、也没有填金额的入口，放出来就是「订单一进来就卡在那儿」；
-#      · 身份审核 —— 学号不在名单上时的人工放行通道，老界面的登录页没有入口；
-#      · 预设打印 / 纸张规格、大文件分片上传 —— 学生端看不到这两条路；
-#      · 账号管理页仍会平铺渲染全站明文密码（新版那边这一列默认关、退出
-#        高级视图即清空）。
-#    改开关不会有任何报错，这些缺口会直接暴露给用户 —— 所以别只改这一个布尔值。
-UI_SWITCH_ENABLED = False
-
-# 界面选择存在这个独立 Cookie 里，刻意不用 Flask 的 session。
-# 原因：登录 / 注册 / 登出都会 session.clear()（防会话固定攻击），选择放在 session
-# 里会被顺手清掉，用户刚登进来就莫名其妙换了一套界面。
-# 不带 Max-Age，浏览器一关就忘 —— 正好等于「每个浏览器会话随机一次」。
-UI_COOKIE = 'pod-ui'
-
 # 前端产物目录。Vite 的 outDir 直接指向这里（见 frontend/vite.config.ts），
 # 所以后端不需要 Node，也不需要在部署机上构建。
 SPA_DIR = Path(app.static_folder or '') / 'app'
@@ -372,11 +336,7 @@ def _spa_missing_response():
     """产物不存在时给一句能直接照做的话，而不是丢一个 500 或白屏。"""
     logger.error('前端产物缺失：%s 不存在。请在 frontend/ 目录下执行：'
                  'npm install && npm run build', SPA_INDEX)
-    # 用 make_response 包一层，不要直接 return (字符串, 503)。
-    # 裸元组在 Flask 里也是合法返回值，但拿到它的调用方就只知道「这是个元组」，
-    # 再也改不了响应头 —— _page_response 接下来要 resp.set_cookie，
-    # 在元组上会直接 AttributeError，于是本该显示的 503 指引页变成一个 500，
-    # 而且只在「部署机忘了 build」这一种情况下出现 —— 恰好是最需要看到那句话的时候。
+    # 返回完整响应，调用方可以继续统一处理响应头。
     return make_response((
         '<!doctype html><meta charset="utf-8"><title>前端产物缺失</title>'
         '<body style="font-family:system-ui;padding:40px;line-height:1.7">'
@@ -404,85 +364,13 @@ def _serve_spa():
     return resp
 
 
-def _classic_page():
-    """下发经典版页面（templates/index.html）。
-
-    模板里有 url_for('static', ...) 生成的资源路径，必须渲染过才能发，
-    所以不能像 Vue 那样直接读文件送出去。
-    """
-    ensure_csrf_token()  # 先把令牌写进会话，页面里的 JS 再从 /api/me 领新的那张
-    resp = make_response(render_template('index.html'))
-    # 入口页不缓存，理由同 _serve_spa：发新版后别让用户拿着旧页面去找已删除的资源。
-    resp.headers['Cache-Control'] = 'no-store, must-revalidate'
-    return resp
-
-
-def _pick_ui():
-    """决定这次用哪一套前端，返回 'classic' 或 'vue'。
-
-    切换关掉的时候（UI_SWITCH_ENABLED 为假，当前就是）恒返回 vue，
-    后面的三选一逻辑一点都不执行 —— 所以带不带 ?ui=classic 都是新版，
-    Cookie 里就算还留着上次的 classic 也不会起作用。
-
-    注意这里**故意不报错也不记日志**：老书签「/?ui=classic」会大量存在，
-    每访问一次就写一条日志的话，访问日志两下就被这些废请求刷满，
-    真正要看的 4xx 反而被埋了。安静地给新版即可。
-
-    打开的时候，三个来源优先级从高到低，顺序不能调：
-
-    1) URL 参数 ?ui=classic / ?ui=vue —— 临时看另一套，也用来回答
-       「是只有我这套有问题，还是两套都这样」。带上就跟着走，不用反复写。
-       ?ui=random 是反过来用：不要记住的那套，重新掷一次。
-
-    2) 环境变量 UI_MODE —— 部署时全局定死一套。故意排在参数之后：
-       定死了还能用参数临时切回来看另一套，否则只能改配置重启。
-
-    3) 随机 —— 但粒度是「每个会话一次」，不是「每次请求一次」。
-       每次请求都重掷的话，用户点一下页面就从一套界面换成另一套，
-       连按钮在哪都不认识了，那不叫随机试用，叫故障。
-    """
-    if not UI_SWITCH_ENABLED:
-        return UI_VUE
-
-    wanted = (request.args.get('ui') or '').strip().lower()
-    if wanted in UI_CHOICES:
-        return wanted
-    if wanted == 'random':
-        return secrets.choice(UI_CHOICES)
-    # 认不出来的值既不报错也不记安全事件：多半是手打错的参数，不值得留痕。
-
-    if UI_MODE in UI_CHOICES:
-        return UI_MODE
-
-    remembered = (request.cookies.get(UI_COOKIE) or '').strip().lower()
-    if remembered in UI_CHOICES:
-        return remembered  # 这个会话已经定过了，保持稳定
-
-    return secrets.choice(UI_CHOICES)
-
-
 def _page_response():
-    """按当前选择返回页面入口。两套界面共用同一套 /api，不同的只是外壳。"""
-    ui = _pick_ui()
-    resp = _serve_spa() if ui == UI_VUE else _classic_page()
-    # 把这次的结果记进 Cookie，浏览器下次会自己带回来，就不用再掷一次。
-    #
-    # 切换关掉时整段跳过：_pick_ui 已经不看 Cookie 了，
-    # 再写进去就是每个响应白多一个 Set-Cookie 头，而且下次改动的人会以为它还在起作用。
-    # 已经有 pod-ui 的浏览器也不用管 —— 它不会再被读。
-    if UI_SWITCH_ENABLED and (request.cookies.get(UI_COOKIE) or '') != ui:
-        resp.set_cookie(UI_COOKIE, ui, httponly=True, samesite='Lax',
-                        secure=app.config['SESSION_COOKIE_SECURE'])
-    return resp
+    return _serve_spa()
 
 
 @app.route('/')
 def index():
-    """页面入口：按当前选择下发经典版或 Vue 版前端。
-
-    登录页、学生端、管理端都在同一套前端里，由前端按登录账号的角色切换界面，
-    所以这里不需要按角色分支，也不用给模板传任何上下文。
-    """
+    """下发 Vue 入口；登录页、学生端和管理端由前端路由接管。"""
     return _page_response()
 
 
@@ -494,8 +382,6 @@ def spa_fallback(path):
     只存在于它的路由表里。用户刷新页面、点书签、或者从别的站跳进来时，
     浏览器是真的拿这个路径来请求后端的；没有这条兜底就会返回一个 JSON 404，
     用户看到的是"接口不存在"而不是页面。
-    经典版没有 URL 路由（换页只重绘 DOM），这条对它相当于「兜底回首页」。
-
     带 /api 前缀的路径不在此列 —— 那些是真接口，认不出来就该老实返回 JSON 404。
     """
     if path == 'api' or path.startswith('api/') or path == 'favicon.ico':

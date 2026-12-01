@@ -1,4 +1,4 @@
-import { CONTACT_LABELS } from '@/api/types'
+import { COLOR_LABELS, CONTACT_LABELS } from '@/api/types'
 import type {
   ColorType,
   ContactType,
@@ -55,7 +55,7 @@ export const ROLE_BG_VAR: Record<Role, string> = {
   super: 'var(--role-super-bg)',
 }
 
-export const COLOR_TYPE_LABEL: Record<ColorType, string> = { black: '黑白', color: '彩色' }
+export const COLOR_TYPE_LABEL: Record<ColorType, string> = COLOR_LABELS
 
 /** 份数。null **不等于** 1 —— 本次升级前的老订单后端刻意没回填，
  *  因为分不清「当时真的要 1 份」和「我们猜的 1 份」。

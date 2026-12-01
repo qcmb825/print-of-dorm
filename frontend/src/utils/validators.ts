@@ -3,6 +3,7 @@
  *  **这些规则是后端的镜像，不是安全边界** —— 权威校验在 utils.validate_registration()。
  *  前端这层只是为了少一次往返、给用户即时反馈；两边不一致时以后端为准，改后端记得同步这里。
  */
+import { OTHER_CONTACT_LABELS } from '@/api/types'
 import type { ContactType, OtherContactType } from '@/api/types'
 
 export const NICKNAME_RE = /^[0-9A-Za-z_\u4e00-\u9fa5]{2,20}$/
@@ -64,15 +65,6 @@ export const OTHER_CONTACT_HINT: Record<OtherContactType, string> = {
   email: CONTACT_HINT.email,
 }
 
-/** 报错文案里用的类型名。单独一份、不从 CONTACT_LABELS 取：
- *  CONTACT_LABELS 要显示「QQ 号」，而这一栏根本不含 QQ —— 从它取的话，
- *  哪天有人给 CONTACT_LABELS 加一项，这里的文案会跟着多出一个不该有的说法，
- *  而且不报错（Record 的键是联合类型，只有类型检查能提醒）。 */
-const OTHER_CONTACT_LABEL_TEXT: Record<OtherContactType, string> = {
-  wechat: '微信号',
-  email: '邮箱地址',
-}
-
 /** 校验「其他联系方式」（微信 / 邮箱），返回错误信息；合规时返回 null。
  *
  *  整组留空是合法的（type 与 value 都为空）—— 返回 null 而不是报「请填写」。
@@ -87,7 +79,7 @@ export function otherContactIssue(
   const t = type ?? null
   if (t === null && !v) return null
   if (t === null) return '选择类型（微信 / 邮箱）· 或整组留空'
-  if (!v) return `填写${OTHER_CONTACT_LABEL_TEXT[t]} · 或整组留空`
+  if (!v) return `填写${OTHER_CONTACT_LABELS[t]} · 或整组留空`
   if (v.length > CONTACT_MAX) return `联系方式上限 ${CONTACT_MAX} 字`
   if (t === 'wechat' && !WECHAT_RE.test(v)) return OTHER_CONTACT_HINT.wechat
   if (t === 'email' && !EMAIL_RE.test(v)) return OTHER_CONTACT_HINT.email

@@ -41,28 +41,13 @@ from config import (ASSET_FOLDER, BOT_HINT_MAX_CLICKS, BOT_QR_EXTENSIONS, BOT_QR
 from db import PICKUP_FIELD_MAX, db_conn, get_pickup_info
 import prefs
 from security import client_ip, security_event
-from utils import content_signature_error
+from utils import content_signature_error, resolve_contained_file
 
 bp = Blueprint('bot_hint', __name__)
 
 
 def _resolve_qr_path(filename):
-    """把库里的文件名还原成全路径，顺带确认它没跑出资产目录。
-
-    与收款码同一套守卫（见 routes/pay_qr.py 的 _resolve_qr_path）：库里存的是文件名，
-    正常情况一定是我们自己生成的 uuid；但历史数据、手工改库、或者以后有人把这段
-    改成「用原始文件名」之后，这一步就是唯一的拦网。校验不过一律当成「没有这张图」。
-    """
-    if not filename:
-        return None
-    root = Path(ASSET_FOLDER).resolve()
-    try:
-        path = Path(root, filename).resolve()
-        path.relative_to(root)          # 不在目录内会抛 ValueError
-    except (OSError, ValueError):
-        logger.warning('机器人二维码：库里的文件名不在资产目录内，已忽略（name=%s）', filename)
-        return None
-    return path if path.is_file() else None
+    return resolve_contained_file(Path(ASSET_FOLDER).resolve(), filename)
 
 
 def _current_qr_file(conn=None):

@@ -146,14 +146,11 @@ def files_for_orders(conn, order_ids):
     for start in range(0, len(ids), 400):
         chunk = ids[start:start + 400]
         placeholders = ','.join('?' * len(chunk))
-        # v26 起多带每份文件自己的参数三列（color_type / duplex / copies）：
-        # 打印机下发按行拆任务时要读它们；订单台的「下发确认」弹窗也直接用同一份。
-        # paper_name 同理（改参数接口支持逐份改纸）—— 下发把纸也按行读，不然就成了
-        # 「钱按逐份的纸算、打印机按第一份的纸打」。
-        # 别的消费者不读这几列，多出来不碍事 —— 各查各的 SELECT 才是要出事的写法。
+        # 所有消费者共用同一份逐份参数快照；调用方只取自己需要的字段。
         rows = conn.execute(
             'SELECT id, order_id, filename, file_path, size, pages, sort_order, '
-            'color_type, duplex, copies, paper_name '
+            'color_type, duplex, copies, price_item_id, price_item_name, '
+            'paper_name, paper_remark '
             'FROM order_files WHERE order_id IN (%s) ORDER BY order_id, sort_order, id'
             % placeholders, chunk).fetchall()
         for row in rows:

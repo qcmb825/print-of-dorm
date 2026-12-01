@@ -20,16 +20,11 @@ import {
   Unlock,
 } from '@lucide/vue'
 import {
-  NAlert,
   NButton,
   NDataTable,
   NDropdown,
   NInput,
-  NInputNumber,
-  NModal,
   NPagination,
-  NRadioButton,
-  NRadioGroup,
   NSelect,
   NSkeleton,
   NSwitch,
@@ -38,7 +33,7 @@ import {
   type DropdownOption,
 } from 'naive-ui'
 import { ApiError } from '@/api/client'
-import { priceTableApi, staffOrderApi, staffPrintOptionsApi } from '@/api/endpoints'
+import { staffOrderApi, staffPrintOptionsApi } from '@/api/endpoints'
 import {
   DUPLEX_LABELS,
   ORDER_PRESET_FILTER_NONE,
@@ -49,11 +44,12 @@ import {
   type Order,
   type OrderFile,
   type OrderStatus,
-  type PriceItem,
   type PrintPreset,
   type PrinterStatus,
 } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
+import OrderParamsDialog from '@/components/OrderParamsDialog.vue'
+import OrderPriceDialog from '@/components/OrderPriceDialog.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PickupCheckDialog from '@/components/PickupCheckDialog.vue'
 import PrintDispatchDialog from '@/components/PrintDispatchDialog.vue'
@@ -65,7 +61,6 @@ import {
   contactLabel,
   copiesLabel,
   formatBytes,
-  normalizePrice,
   orderFileLabel,
   orderFileNames,
   paperLabel,
@@ -74,6 +69,7 @@ import {
   shortTime,
 } from '@/utils/format'
 import { statusChanged } from '@/utils/orderList'
+import { resolveOrderFileParams } from '@/utils/orderFiles'
 import { pulseDecor } from '@/composables/motion'
 
 /** 待计费。单独提成常量是因为它在这个文件里到处要判：计费按钮能不能点、
@@ -118,22 +114,16 @@ function isBotOrder(order: Order): boolean {
  *  有它就不再重复拼纸张和颜色 —— 否则一行里会出现两遍同一个纸名。 */
 function fileParamLabel(order: Order, file: OrderFile, index: number): string {
   const bits: string[] = [`第${index + 1}份`]
-  const itemName = file.price_item_name ?? order.price_item_name ?? null
-  const paper = file.paper_name ?? order.paper_name ?? null
-  const color = file.color_type ?? order.color_type ?? null
-  const duplex = file.duplex ?? order.duplex ?? null
-  const copies = file.copies ?? order.copies ?? null
-  if (itemName) {
-    bits.push(itemName)
+  const params = resolveOrderFileParams(order, file)
+  if (params.priceItemName) {
+    bits.push(params.priceItemName)
   } else {
-    if (paper) bits.push(paper)
+    if (params.paperName) bits.push(params.paperName)
     // 没有档位名时才单独念颜色：档位名里已经带了（「A4 70g · 黑白」）
-    if (color) bits.push(COLOR_TYPE_LABEL[color])
+    if (params.colorType) bits.push(COLOR_TYPE_LABEL[params.colorType])
   }
-  // 订单级可能是 'mixed'（各份不同）—— 单份的 duplex 只会是 single / double，
-  // 这里只作展示，不拿它去查价格。
-  if (duplex) bits.push(DUPLEX_LABELS[duplex])
-  if (copies !== null) bits.push(copiesLabel(copies))
+  if (params.duplex) bits.push(DUPLEX_LABELS[params.duplex])
+  if (params.copies !== null) bits.push(copiesLabel(params.copies))
   return bits.join(' ')
 }
 
@@ -148,15 +138,14 @@ function orderFileParamSummary(order: Order): string {
 /** 这一份自己的单双面：**本行为空才回落到订单级**，而订单级若是 mixed
  *  （各份不同）就不能拿它当某一份的值 —— 那是替这一份瞎猜。 */
 function fileDuplexOf(order: Order, file: OrderFile): string | null {
-  if (file.duplex) return DUPLEX_LABELS[file.duplex]
-  if (order.duplex && order.duplex !== 'mixed') return DUPLEX_LABELS[order.duplex]
-  return null
+  const duplex = resolveOrderFileParams(order, file).duplex
+  return duplex ? DUPLEX_LABELS[duplex] : null
 }
 
 /** 一份自己的档位名（本行为空回落订单级；都没有就说「未选档」）。 */
 function fileGradeOf(order: Order, file: OrderFile): string {
-  return file.price_item_name ?? order.price_item_name
-    ?? file.paper_name ?? order.paper_name ?? '未选档'
+  const params = resolveOrderFileParams(order, file)
+  return params.priceItemName ?? params.paperName ?? '未选档'
 }
 
 /** 这一单里几份文件的参数是不是**不一致**。
@@ -167,11 +156,14 @@ function fileGradeOf(order: Order, file: OrderFile): string {
 function orderFilesMixed(order: Order): boolean {
   const files = order.files ?? []
   if (files.length < 2) return false
-  const keys = new Set(files.map((file) => [
-    fileGradeOf(order, file),
-    String(file.copies ?? order.copies ?? ''),
-    fileDuplexOf(order, file) ?? '',
-  ].join('|')))
+  const keys = new Set(files.map((file) => {
+    const params = resolveOrderFileParams(order, file)
+    return [
+      fileGradeOf(order, file),
+      String(params.copies ?? ''),
+      fileDuplexOf(order, file) ?? '',
+    ].join('|')
+  }))
   return keys.size > 1
 }
 
@@ -279,7 +271,7 @@ function renderOrderFiles(order: Order) {
               title: fileGradeOf(order, file),
             }, fileGradeOf(order, file)),
             h('td', { class: `${cell} tnum text-right` },
-              file.copies ?? order.copies ?? '—'),
+              resolveOrderFileParams(order, file).copies ?? '—'),
             h('td', { class: `${cell} pl-2 text-ink-2` },
               fileDuplexOf(order, file) ?? '—'),
             h('td', { class: `${cell} tnum text-right text-ink-3` },
@@ -402,74 +394,15 @@ const presets = ref<PrintPreset[]>([])
  *  一条路 —— 单号会变，学生得重新来取。这里让管理员直接改对，并留痕。
  *  已取件的单不给改：纸已经交出去了，改参数只会让账单和实物对不上。
  */
-interface ParamRow {
-  file_id: number
-  filename: string
-  pages: number | null
-  copies: number
-  duplex: 'single' | 'double'
-  price_item_id: number | null
-}
-
 const paramsOrder = ref<Order | null>(null)
-const paramsRows = ref<ParamRow[]>([])
-const paramItems = ref<PriceItem[]>([])
-const paramSaving = ref(false)
 
-const paramItemOptions = computed(() =>
-  paramItems.value.map((item) => ({ label: item.label, value: item.id })),
-)
-
-/** 这一档支不支持双面 —— 不支持时把「双面」那颗禁掉，而不是让人选了再被服务端拒。 */
-function duplexAllowed(itemId: number | null): boolean {
-  if (itemId === null) return true
-  const item = paramItems.value.find((entry) => entry.id === itemId)
-  return item ? item.price_double !== null : true
-}
-
-async function openParams(order: Order): Promise<void> {
+function openParams(order: Order): void {
   paramsOrder.value = order
-  const fallbackDuplex = order.duplex === 'mixed' ? 'single' : (order.duplex ?? 'single')
-  paramsRows.value = (order.files ?? []).map((file) => ({
-    file_id: file.id,
-    filename: file.filename,
-    pages: file.pages ?? null,
-    copies: file.copies ?? order.copies ?? 1,
-    duplex: (file.duplex ?? fallbackDuplex) === 'double' ? 'double' : 'single',
-    price_item_id: file.price_item_id ?? order.price_item_id ?? null,
-  }))
-  // 价目项拉一次就缓存：改参数是高频动作，别每开一次弹窗都打一趟接口。
-  if (!paramItems.value.length) {
-    try {
-      const data = await priceTableApi.load()
-      paramItems.value = data.items ?? []
-    } catch {
-      // 拉不到就只让改份数 / 单双面 —— 档位那格留空，服务端会保留原档。
-    }
-  }
 }
 
-async function submitParams(): Promise<void> {
-  const order = paramsOrder.value
-  if (!order || paramSaving.value) return
-  paramSaving.value = true
-  try {
-    const data = await staffOrderApi.updateParams(order.id, {
-      files: paramsRows.value.map((row) => ({
-        file_id: row.file_id,
-        copies: row.copies,
-        duplex: row.duplex,
-        price_item_id: row.price_item_id,
-      })),
-    })
-    message.success(data.changed ? '参数已更新 · 已留痕' : '参数没有变化')
-    paramsOrder.value = null
-    await load(true)
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : '改参数失败 · 稍后重试')
-  } finally {
-    paramSaving.value = false
-  }
+async function onParamsSaved(): Promise<void> {
+  paramsOrder.value = null
+  await load(true)
 }
 
 /** 取件核对弹窗。它是个二级窗口、不是路由页：柜台交件时手不能离开这一屏，
@@ -666,66 +599,24 @@ function canPrice(order: Order): boolean {
  *  这里的每一条都跟后端 `api_price_order` 的分支一一对应。 */
 
 const priceOrder = ref<Order | null>(null)
-const priceInput = ref('')
-const pricing = ref(false)
-
-/** 空输入不算错（用户刚开始输），填了东西才给格式提示 */
-const priceError = computed(() =>
-  priceInput.value.trim() === '' ? null : normalizePrice(priceInput.value) === null
-    ? '金额格式无效 · 上限 99999.99 / 最多两位小数'
-    : null,
-)
 
 function openPrice(order: Order): void {
   // 按钮已经置灰了，这里再挡一道：入口不止一处，少写一个就漏一个。
-  // 提示直接用那边算好的原因，两句文案分叉的话，以后改一处就会对不上。
   const blocked = priceBlockReason(order)
   if (blocked) {
     message.warning(blocked)
     return
   }
   priceOrder.value = order
-  if (order.price === null || order.price === undefined) {
-    //    还没计过费：拿**预估价**当起点。
-    //    这就是自动估价这件事唯一的落地点 —— 管理员仍然要自己看文件、
-    //    自己按保存（改不改都行），但不用从空白框开始想「这单该收多少」。
-    //    没有预估价（页数读不出、规则没开、预设单）就还是空的，让管理员自己填。
-    priceInput.value = order.est_price === null || order.est_price === undefined
-      ? ''
-      : order.est_price.toFixed(2)
-  } else {
-    // 已有金额就带出来，方便微调（**不拿预估价覆盖它**：钱已经收过了）
-    priceInput.value = order.price.toFixed(2)
-  }
 }
 
-async function submitPrice(): Promise<void> {
-  const order = priceOrder.value
-  if (!order) return
-  const amount = normalizePrice(priceInput.value)
-  if (amount === null) {
-    message.error('金额格式无效 · 例 3.50')
-    return
-  }
-  pricing.value = true
-  try {
-    // 后端要的就是一个字符串（PRICE_RE 按十进制文本校验），
-    // 不在前端转 Number —— 转一道就会出现 0.1+0.2 这种二进制浮点尾巴。
-    await staffOrderApi.price(order.id, amount)
-    message.success(
-      order.price === null || order.price === undefined
-        ? `单号 ${pickupCodeLabel(order.pickup_code)} · 已计费 ¥${Number(amount).toFixed(2)}`
-        : `单号 ${pickupCodeLabel(order.pickup_code)} · 金额已改为 ¥${Number(amount).toFixed(2)}`,
-    )
-    priceOrder.value = null
-    await load(true)
-  } catch (error) {
-    message.error(error instanceof ApiError ? error.message : '计费未完成 · 稍后重试')
-    // 409「刚被别人计过费了」这类要刷一下才看得到新金额
-    await load(true)
-  } finally {
-    pricing.value = false
-  }
+async function onPriceSaved(): Promise<void> {
+  priceOrder.value = null
+  await load(true)
+}
+
+async function onPriceFailed(): Promise<void> {
+  await load(true)
 }
 async function claim(order: Order): Promise<void> {
   busyIds.value.add(order.id)
@@ -2093,67 +1984,11 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- 计费弹窗。金额一律以字符串来回（见 submitPrice 里的理由），
-         所以这里用 NInput 而不是 NInputNumber。 -->
-    <!-- 改打印参数：学生会下错单（该双面写成单面、份数填成 1），而撤回重下
-         会换单号、学生得重新来取。这里让管理员直接改对，并留一条痕。 -->
-    <NModal
-      :show="paramsOrder !== null"
-      preset="card"
-      class="max-w-[560px]"
-      title="改打印参数"
-      :bordered="false"
-      @update:show="(value: boolean) => !value && (paramsOrder = null)"
-    >
-      <template v-if="paramsOrder">
-        <p class="mb-3 text-xs leading-5 text-ink-3">
-          改完会重算预估价，并在时间线上留一条「修改参数」。没动的格保持原样。
-        </p>
-        <div class="space-y-2.5">
-          <div
-            v-for="(row, index) in paramsRows"
-            :key="row.file_id"
-            class="border p-2.5"
-            style="border-color: var(--border)"
-          >
-            <p class="mb-2 min-w-0 truncate text-xs font-semibold" :title="row.filename">
-              <span class="tnum text-ink-3">{{ index + 1 }}.</span> {{ row.filename }}
-              <span v-if="row.pages != null" class="tnum font-normal text-ink-3">
-                · {{ row.pages }} 页
-              </span>
-            </p>
-            <div class="grid gap-2 sm:grid-cols-3">
-              <NSelect
-                v-model:value="row.price_item_id"
-                :options="paramItemOptions"
-                size="small"
-                clearable
-                placeholder="档位"
-              />
-              <NInputNumber
-                v-model:value="row.copies"
-                :min="1"
-                :max="50"
-                size="small"
-                placeholder="份数"
-              />
-              <NRadioGroup v-model:value="row.duplex" size="small">
-                <NRadioButton value="single">单面</NRadioButton>
-                <NRadioButton value="double" :disabled="!duplexAllowed(row.price_item_id)">
-                  双面
-                </NRadioButton>
-              </NRadioGroup>
-            </div>
-          </div>
-        </div>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <NButton quaternary @click="paramsOrder = null">取消</NButton>
-          <NButton type="primary" :loading="paramSaving" @click="submitParams">保存</NButton>
-        </div>
-      </template>
-    </NModal>
+    <OrderParamsDialog
+      :order="paramsOrder"
+      @close="paramsOrder = null"
+      @saved="onParamsSaved"
+    />
 
     <!-- 下发确认（与详情页共用 PrintDispatchDialog）：打印机手选 + 文件与参数
          逐份过目 —— 这是「送进打印机」前的最后一道人工闸。 -->
@@ -2164,101 +1999,12 @@ onBeforeUnmount(() => {
       @close="printTarget = null"
       @dispatched="onPrintDispatched"
     />
-    <NModal
-      :show="priceOrder !== null"
-      preset="card"
-      class="max-w-[420px]"
-      :title="
-        priceOrder && (priceOrder.price === null || priceOrder.price === undefined)
-          ? '订单计费'
-          : '修改金额'
-      "
-      :bordered="false"
-      @update:show="(value: boolean) => !value && (priceOrder = null)"
-    >
-      <template v-if="priceOrder">
-        <p class="mb-3 min-w-0 text-sm leading-6 text-ink-3">
-          <span
-            class="block truncate font-semibold text-ink"
-            :title="priceOrder.preset_content ?? priceOrder.filename"
-          >
-            {{ orderFileLabel(priceOrder) }}
-          </span>
-          <span class="tnum">
-            #{{ priceOrder.id }} ·
-            {{ priceOrder.color_type ? COLOR_TYPE_LABEL[priceOrder.color_type] : '黑白' }}
-            /
-            {{ priceOrder.duplex ? DUPLEX_LABELS[priceOrder.duplex] : '单面' }}
-            · {{ copiesLabel(priceOrder.copies) }} · {{ paperLabel(priceOrder.paper_name) }}
-          </span>
-        </p>
-        <!-- 计费时最该看到的就是这一单到底要打什么。预设单没有文件，
-             不把它的那句话摆出来的话，管理员只能对着一颗空标题猜价钱。 -->
-        <p
-          v-if="priceOrder.preset_content"
-          class="mb-3 px-3 py-2 text-xs leading-5 whitespace-pre-wrap"
-          style="background-color: var(--muted)"
-        >
-          {{ priceOrder.preset_content }}
-        </p>
-
-        <!-- 预估价：金额输入框已经按它预填了，这里说明它是**怎么来的**。
-             不写清楚的话，管理员会以为那个数字是上一任打印员填的，
-             或者以为学生自己报的价 —— 而它其实是按下单时的页数估的。 -->
-        <p
-          v-if="(priceOrder.price === null || priceOrder.price === undefined)
-            && priceOrder.est_price !== null && priceOrder.est_price !== undefined"
-          class="mb-3 text-xs leading-5 text-ink-3"
-        >
-          系统按下单时的
-          <template v-if="priceOrder.est_pages"> {{ priceOrder.est_pages }} 页 </template>
-          文件估算为
-          <span class="tnum font-semibold text-ink">¥{{ priceOrder.est_price.toFixed(2) }}</span>
-          · 已预填，可改；最终金额以你打开文件核定为准。
-        </p>
-
-        <NInput
-          v-model:value="priceInput"
-          size="large"
-          placeholder="例 3.50"
-          :status="priceError ? 'error' : undefined"
-          @keydown.enter="submitPrice"
-        >
-          <template #prefix>
-            <span class="font-heading font-bold" style="color: var(--accent-text)">¥</span>
-          </template>
-        </NInput>
-        <!-- 这行是 11px 的操作说明，属于要读的字，走三级文字色而不是四级。
-             原先的 var(--ink-4) 不存在（见 tokens.css 里 --color-ink-* 的说明），静默失效。 -->
-        <p class="mt-2 text-xs" :style="{ color: priceError ? 'var(--err)' : 'var(--text-tertiary)' }">
-          {{ priceError ?? '最多两位小数 · 计费后订单从「待计费」进入「待打印」' }}
-        </p>
-
-        <NAlert
-          v-if="priceOrder.price !== null && priceOrder.price !== undefined"
-          type="warning"
-          :bordered="false"
-          class="mt-3"
-        >
-          当前 ¥{{ priceOrder.price.toFixed(2) }} · 修改后学生端立即生效。
-        </NAlert>
-      </template>
-
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <NButton quaternary @click="priceOrder = null">取消</NButton>
-          <NButton
-            type="primary"
-            class="!font-bold"
-            :loading="pricing"
-            :disabled="!priceInput.trim() || priceError !== null"
-            @click="submitPrice"
-          >
-            {{ priceOrder && (priceOrder.price === null || priceOrder.price === undefined) ? '确认计费' : '保存金额' }}
-          </NButton>
-        </div>
-      </template>
-    </NModal>
+    <OrderPriceDialog
+      :order="priceOrder"
+      @close="priceOrder = null"
+      @saved="onPriceSaved"
+      @failed="onPriceFailed"
+    />
 
     <!-- 取件核对二级窗口。@done 里去刷一下列表：刚交出去的那一单在本地还是
          「可取件」，不刷的话下一个人来取件时很容易看错行。 -->

@@ -1065,8 +1065,6 @@ onMounted(async () => {
       <p class="relative z-10 mt-2 text-center text-xs text-ink-3">
         管理员账号由管理端开通，注册一律为普通用户。
       </p>
-      <!-- 这里曾经还有一个「换个界面」链接。全站已经锁死新版（app.py 的
-           UI_SWITCH_ENABLED），点过去也只会回到同一套外壳，留着反而像是坏了。 -->
       <p class="relative z-10 mt-2 text-center text-xs text-ink-3">
         <button
           type="button"

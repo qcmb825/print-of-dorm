@@ -274,8 +274,7 @@
 <td><b>界面与主题</b></td>
 <td>
 
-- 全站只跑**新版界面**（Vue 3）。经典版代码与模板仍然保留在仓库里，但已经路由不到，
-  界面切换的总开关在 `app.py` 的 `UI_SWITCH_ENABLED`
+- 全站使用 **Vue 3 界面**
 - 界面锁定亮色（不跟随系统、无切换入口）
 - 响应式布局：桌面有侧栏、窄屏切成顶栏 + 抽屉，手机上不会横向溢出
 - 公告、图表、表格共用同一套令牌推导配色
@@ -675,7 +674,6 @@ Linux 上用 systemd 写一个 `.service`，`ExecStart` 指向 `.venv/bin/python
 | `SESSION_COOKIE_SECURE` | `false` | cookie 是否只走 HTTPS。**拿到证书之后再改成 `true`**，提前改会变成「登录成功但一刷新就退出」 |
 | `TRUST_PROXY` | `false` | 前面是否挂了反向代理（Nginx 等）。开了才会采用 `X-Forwarded-For` 里的真实客户端 IP；**直接暴露在公网时必须保持 `false`**，否则客户端可以伪造 IP 绕过限流、污染日志。开了之后来源 IP 取 `X-Forwarded-For` 的**最左值**，而标准反代用 `$proxy_add_x_forwarded_for` 是**追加**语义，最左项就是客户端自己写的值——因此开了它就必须保证应用不能被直连（只监听回环 / 防火墙限制），且反代应当**覆盖式写入**而不是追加。否则登录锁定、注册与审核限流、以及日志里的 `ip=` 全部可被伪造。 |
 | `CORS_ORIGINS` | 空 | 跨域白名单，逗号分隔。**不要填 `*`**，并且**不要给 CORS 开 `supports_credentials`**（当前刻意没开，所以跨站拿不到会话 Cookie；一旦开启，配合已允许的 `X-CSRF-Token` 头就构成完整的跨站写能力）。留空 = 只允许同源（推荐）。 |
-| `UI_MODE` | `random` | 默认给哪套前端（`classic` / `vue` / `random`，`config.py` 里写死的默认值是 `random`；写错的值不报错，只记一条 `logger.error` 再按 `random` 处理）。**目前已被 `app.py` 的 `UI_SWITCH_ENABLED = False` 铉死成新版**，所以这一项实际不生效；`?ui=` 参数同样静默失效（不报错、不记日志）。需要临时看经典版时，把那个开关改回 `True` 再重启 |
 | `LOGIN_MAX_FAILS` / `LOGIN_LOCK_SECONDS` | `5` / `300` | 连续失败多少次锁定、锁多久（只在本进程内计数，见「已知不足」） |
 | `LOG_CONSOLE` | `true` | 是否同时输出到控制台。服务化运行（NSSM / systemd）时建议改 `false` |
 | `LOG_DIR` | `<DATA_DIR>/logs` | 日志目录。跟着 DATA_DIR 走 —— 日志是要跟数据一起带走的那份 |
@@ -1101,26 +1099,11 @@ print-of-dorm/
 
 > 后端按职责拆成多个模块，各路由模块只依赖 `config` / `security` / `auth` / `utils` / `db`，**不反向依赖 `app.py`**，所以没有循环导入。
 
-### 界面已经固定为新版
+### 界面与前端路由
 
-仓库里其实**还在两套界面**，共用同一套 `/api`：经典版 `templates/index.html`（单文件 Jinja 模板），
-新版 `frontend/src/`（Vue 3 + TypeScript）。但**目前只跑新版**，经典版已经路由不到：
-
-```python
-# app.py
-UI_SWITCH_ENABLED = False   # 总开关：关掉之后 _pick_ui() 永远返回 vue
-```
-
-开关关掉后，原来那套「`?ui=` 参数 > `UI_MODE` 环境变量 > 随机」的优先级全都不再生效，
-`?ui=classic` / `?ui=vue` **静默失效**（不报错、不记日志、也不写 `pod-ui` Cookie），
-前端里四个「换个界面」入口（经典版顶栏与登录页、新版账号菜单与登录页）也已经拆掉。
-
-> 特意做成**静默**：参数是给人临时看另一套用的，铉死期间它已经没意义了。
-> 如果对无效参数报 400，旧书签、别人发的链接全都会失效 —— 代价比静默大。
-> 真的想切回经典版：把 `UI_SWITCH_ENABLED` 改回 `True` 重启。经典版代码与模板一直留着，没删。
-
-> 因为新版用了 history 路由，`app.py` 对非 `/api`、非 `/favicon.ico` 的未知路径统一回页面入口，
-> 否则用户刷新 `/my-orders` 这类深层链接会拿到 404 —— 这一条改动过就别再退回去。
+界面源码在 `frontend/src/`，构建产物由 Flask 托管。前端使用 history 路由，
+`app.py` 对非 `/api`、非 `/favicon.ico` 的未知路径统一回页面入口，
+否则用户刷新 `/my-orders` 这类深层链接会拿到 404。
 
 > 界面**锁定亮色**：没有切换入口，暗色令牌与 Naive 的 darkTheme 已整簇删除。
 > `scripts/check-theme-lock.mjs` 会在构建时拦住任何重新引入（`isDark` / `darkTheme` /
@@ -1141,7 +1124,6 @@ UI_SWITCH_ENABLED = False   # 总开关：关掉之后 _pick_ui() 永远返回 v
 - [ ] **看板页的图表包偏大**（ECharts 单页约 200KB gzip）。已经做成懒加载，学生端不会下载；如果以后弱网环境仍嫌慢，可以换成更轻的图表库或退回手写 SVG。
 - [ ] **计费是手工填金额，不是自动计算**。系统不知道 PDF 有多少页、用户要打几份，所以得管理员自己看文件后填。下一步可以做「上传时解析页数 → 按单价自动出金额」。
 - [ ] **钱只记了金额，没记支付状态**。现在只能“订单一笔款已收/未收”全靠人工对账，订单表里没有 `paid` 之类的字段，也没有任何对账单据导出。
-- [ ] **没有自动化测试**。主要流程靠手工验证；前端有 `vue-tsc` 类型检查兜底，后端没有。（#6）
 - [ ] **限流只在单进程内有效**。所有限流都落在 `security.py` 的两个**模块级字典**里：登录失败计数 `_login_failures`（键是「IP + 学号」，默认 5 次 / 锁 300 秒；只服务登录）和通用计数器 `_hits`（按窗口内的次数挡手抖与刷量）。两者都不落盘、不共享。`_hits` 里目前有 7 组键：注册 `register:`（1 小时 20 次提交；只数「提交」这一件事，字段格式没过的请求不计入 —— 昵称或学号填重了再改一次，不该把自己那栋楼的出口 IP 封掉）、上传与预设下单 `upload:`（60 秒 20 次）、分片建会话 `chunkinit:`（60 秒 30 次）、分片上传 `chunkpart:`（60 秒 240 次）、工单轮询 `ticketpoll:`（60 秒 240 次），以及**两个未登录也能调的接口** —— 提交身份审核申请 `audit:`（1 小时 3 次）和查审核进度 `auditquery:`（1 小时 20 次）。所以单进程的 `waitress` 是对的；一旦换成多进程（如 `gunicorn -w 4`），每个进程各算各的，阈值会被成倍放宽且毫无提示。真要多进程，得先把这些计数器挪到 Redis。（#33）
 - [ ] **跨大版本升级会动表结构或索引**。`v3 → v4` 重建了 `users` 表，把列级 `UNIQUE` 换成部分唯一索引，好让注销的账号释放昵称 —— 迁移是「建新表 → 拷数据 → 删旧表 → 改名」四步走，中途失败会留下半成品。`v4 → v5` 只把姓名的唯一索引降级成普通索引（重名不再被拒绝注册），不碰表数据。`v5 → v6` 新建 `audit_requests` 表（身份审核），存量库不动。`v6 → v7` 给 `orders` 加三个计费列，走的是幂等的 `PRAGMA table_info` + `ALTER TABLE`，**老订单的金额为空，不会被强制改成「待计费」**。`v7 → v8` 新建 `order_logs` 留痕表、`v8 → v9` 新建 `print_presets` / `paper_types` 并给 `orders` 加六个选项快照列、`v9 → v10` 再加 `claim_alert_time`（「未接单邮件提醒」的发信凭证列），这三步都是只加新表或纯加列，靠幂等的 `CREATE TABLE IF NOT EXISTS` + `PRAGMA table_info` + `ALTER TABLE` 补上，没有重建表 —— `v10 → v11`：users 加 `pay_qr_file`（收款码**文件名**，目录由 `PAY_QR_FOLDER` 决定）、orders 加 `ready_notify_time`（「可取件邮件提醒」的发信凭证列）；`v11 → v12`：orders 加 `preset_group_id`（管理员把订单归到哪条打印服务分组，NULL 表示未归类，读的时候用 `COALESCE(preset_group_id, preset_id)` 当分组键）；`v12 → v13`：users 加 `session_epoch`（会话里存一份登录那一刻的值，改密码 / 登出 / 超管重置密码时把库里的值 +1，于是旧 Cookie 立刻失效）；`v13 → v14`：users 加独立 `qq` 字段，旧数据里 `contact_type='qq'` 的号码会迁入该字段，微信和邮箱仍留在其他联系方式中。都是纯加列，没有重建表；除已有 QQ 的定向搬迁外不编造、不回填数据。`v14 → v15` 给 `users.qq` 加部分唯一索引（`qq <> '' AND status <> 'closed'`，于是「一个 QQ 至多绑一个在用账号」由数据库保证；建失败只记 error 不推进版本号）。`v15 → v16` 给 `order_logs` 加 `to_status` 列与 `idx_order_logs_time` 索引 —— **加列的那句 `ALTER TABLE` 必须排在 `order_logs` 建表之后**：老库的 `CREATE TABLE IF NOT EXISTS` 是空操作，顺序颠倒会让服务直接起不来，而所有回归脚本跑的都是全新库、发现不了（`memoryandtest/tests/check_old_db_upgrade.py` 就是为此存在的）。`v16 → v17` 是**数据迁移**（不是结构）：状态值「可取了」改名为「可取件」，`orders.status`、
 `order_logs.to_status`、`order_logs.detail` 三处一起改（留痕的 detail 是给人看的句子，不改的话
@@ -1150,7 +1132,6 @@ UI_SWITCH_ENABLED = False   # 总开关：关掉之后 _pick_ui() 永远返回 v
 `v17 → v18` 新建 `user_prefs` 表（用户偏好：通知开关 / 免打扰 / 默认打印参数 / 订单列表显示），
 纯加表。三步都没有重建表 —— 所以 `SCHEMA_VERSION` 现在是 `'18'`。**v13 落地后所有人都会掉线一次**：升级前发出去的 Cookie 里没有这个值，第一个请求就会被判失效、要求重新登录 —— 这是「改密码即让旧 Cookie 失效」的必然代价，不是故障。**老订单的选项快照列一律是 NULL，不会被强制回填**（`copies`、`paper_name` 这些编一个默认值出来，只会让人分不清哪一单是真的选过；`claim_alert_time` 的 NULL 含义是「还没提醒过」，回填等于把没提醒过的单说成提醒过了）。**升级前务必备份数据库和上传目录。**（#5）
 - [ ] **窄屏没有专门放大触控目标**。新版组件尺寸沿用 Naive UI 的默认高度，手机上的按钮偏小，要补得先覆写组件库的尺寸令牌。（#35）
-- [ ] **两套前端要各自维护**。新版已经拆成模块（`frontend/src/`），经典版仍是单文件 `templates/index.html`。长期打算是让经典版退役，短期内改公共逻辑（比如后端字段改名）必须**两边同时改** —— 漏掉一边的典型症状是图表静默空白，不报错。（#46）
 
 > 有一条相关的保护已经做进去了：库里有订单、却在 `schema_meta` 里查不到 `schema_version` 时（库文件被换过、`DATABASE_PATH` 指错），服务会**拒绝启动**并把决定权交回人手，而不是一声不吭把订单全删掉。
 

@@ -48,7 +48,7 @@ from config import (LOTTERY_IMAGE_EXTENSIONS, LOTTERY_IMAGE_FOLDER, LOTTERY_IMAG
                     ST_DONE, logger)
 from db import db_conn
 from security import actor_label, client_ip, security_event
-from utils import content_signature_error
+from utils import content_signature_error, resolve_contained_file
 
 import lottery_worker
 
@@ -514,21 +514,7 @@ def _image_dir():
 
 
 def _resolve_image_path(filename):
-    """把库里的文件名还原成全路径，顺带确认它没跑出奖品图目录。
-
-    与 pay_qr / bot_hint 的同名守卫是同一套：库里存的是文件名，正常情况
-    一定是我们自己生成的 uuid；但历史数据、手工改库之后，这一步是唯一的拦网。
-    校验不过一律当成「没有这张图」。"""
-    if not filename:
-        return None
-    root = _image_dir()
-    try:
-        path = Path(root, filename).resolve()
-        path.relative_to(root)
-    except (OSError, ValueError):
-        logger.warning('抽奖配图：库里的文件名不在资产目录内，已忽略（name=%s）', filename)
-        return None
-    return path if path.is_file() else None
+    return resolve_contained_file(_image_dir(), filename)
 
 
 def _remove_image_file(filename):

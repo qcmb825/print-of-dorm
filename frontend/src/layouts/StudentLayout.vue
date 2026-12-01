@@ -10,6 +10,7 @@ import AnnouncementBar from '@/components/AnnouncementBar.vue'
 import BrandMark from '@/components/BrandMark.vue'
 import BotHintCard from '@/components/BotHintCard.vue'
 import RouteTransition from '@/components/RouteTransition.vue'
+import SheetFooter from '@/components/SheetFooter.vue'
 import UserMenu from '@/components/UserMenu.vue'
 import { useAnnouncementStore } from '@/stores/announcement'
 import { useAuthStore } from '@/stores/auth'
@@ -283,35 +284,7 @@ onMounted(() => {
           </RouteTransition>
         </RouterView>
       </div>
-          <!-- 底部状态带：一块**状态栏**，不是一行页码装饰。
-           三件事各自对上一个真实的量：状态灯对"已登录的会话"（这一整层本来就在
-           路由守卫后面，能渲染出来就是活的）、编号对当前页、P.nn/NN 对导航序号。
-           之所以把它做成这个形状：纸上的页脚是静止的（页码、版号），
-           而屏幕上的页脚是**活的**（连接、进度、时间）—— 一只会呼吸的灯
-           比任何纹理都更快地说明"这是一块屏"。 -->
-            <!-- 状态带留在文档流里（随页面滚动）。**它也不参与视差了** ——
-           原先它跟着内容层一起动（"同属这一页的纸"），但状态带里全是**文字**
-           （灯 + 读数 + 导航序号），逐帧位移同样会把它糊掉；而内容层已经摘掉视差，
-           留它一个单独动，看着反倒像这一页在晃。要动一起动、要不一起不动，
-           所以两边一起摘。曾经把它做成 sticky 浮在视口底部，那会压住滚动中的内容
-           （要实底），而且窄屏还要躲开固定标签栏 —— 代价大于收益，退回文档流。 -->
-      <div
-        class="mt-8 flex items-center gap-3 border-t pt-1.5"
-        style="border-color: var(--border)"
-      >
-        <!-- 灯与它的标签整块 aria-hidden：这是一块**状态栏装饰**，
-             不是一条要读的信息（"已登录"从页面本身就看得出）——
-             而会呼吸的读数进朗读流只会变成噪声。 -->
-        <span class="flex shrink-0 items-center gap-1.5" aria-hidden="true">
-          <span class="status-led" />
-          <span class="readout">SESSION ACTIVE</span>
-        </span>
-        <span class="readout hidden shrink-0 sm:inline">
-          {{ route.meta.code ?? '--' }} // PRINT SERVICE
-        </span>
-        <span class="ticks min-w-8 flex-1" aria-hidden="true" />
-        <span class="readout hidden shrink-0 sm:inline" aria-hidden="true">P.{{ pageNo }}</span>
-      </div>
+      <SheetFooter :page-no="pageNo" />
       <!-- 装饰条：危险斜纹块 + 半调网点 + 括角坐标框 + 版号读数。
            放在文档流末尾，所以永远不会压到内容上。 -->
       <DecorStrip :code="route.meta.code" />

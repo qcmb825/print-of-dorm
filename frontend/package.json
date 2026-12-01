@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "test": "vitest run",
     "dev": "vite",
     "build": "vue-tsc --noEmit && node scripts/check-theme-lock.mjs && vite build",
     "build:only": "vite build",
@@ -34,10 +35,13 @@
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.5.1",
     "@vitejs/plugin-vue": "^6.0.8",
+    "@vue/test-utils": "^2.6.0",
     "cn-font-split": "^7.4.3",
+    "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
     "vite": "^8.3.0",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.3.11"
   }
 }

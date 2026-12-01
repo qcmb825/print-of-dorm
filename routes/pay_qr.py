@@ -31,6 +31,7 @@ from config import (PAY_QR_EXTENSIONS, PAY_QR_FOLDER, PAY_QR_MAX_BYTES, ROLE_ADM
 from db import db_conn
 from auth import roles_required
 from security import actor_label, client_ip, security_event
+from utils import resolve_contained_file
 
 bp = Blueprint('pay_qr', __name__)
 
@@ -54,23 +55,7 @@ def _qr_dir():
 
 
 def _resolve_qr_path(filename):
-    """把库里的文件名还原成全路径，顺带确认它没跑出收款码目录。
-
-    库里的 pay_qr_file 存的是**文件名**，不是路径（见 db.py 的 v10 -> v11 说明）。
-    正常情况它一定是我们自己生成的 uuid，跑不出去；但历史数据、手工改库、
-    或者以后有人把这段改成「用原始文件名」之后，这一步就是唯一的拦网。
-    校验不过一律当成「没有这张图」，不回退、不猜。
-    """
-    if not filename:
-        return None
-    root = _qr_dir()
-    try:
-        path = Path(root, filename).resolve()
-        path.relative_to(root)  # 不在目录内会抛 ValueError
-    except (OSError, ValueError):
-        logger.warning('收款码：库里的文件名不在收款码目录内，已忽略（name=%s）', filename)
-        return None
-    return path if path.is_file() else None
+    return resolve_contained_file(_qr_dir(), filename)
 
 
 def _remove_qr_file(filename):
