@@ -515,6 +515,13 @@ def _schema_work_pending(cursor, current_version):
     # v30 要拆掉 idx_lotteries_live（多期并存）—— 只在它还在的老库上算待办。
     if _table_exists(cursor, 'lotteries') and _index_exists(cursor, 'idx_lotteries_live'):
         pending.append('idx_lotteries_live(拆掉)')
+    # 重建中断留下的孤儿表：只有「迁移跑到一半就被杀」时才会存在，
+    # 而恢复那一步要 DROP 掉其中一张 —— **恢复之前必须先备份**，
+    # 所以它也是「有活干」的判据（与 _migrate_price_table 的 price_rules_v19 同待遇）。
+    if _table_exists(cursor, 'lotteries_v29'):
+        pending.append('lotteries_v29(迁移残留)')
+    if _table_exists(cursor, 'lottery_entries_v29'):
+        pending.append('lottery_entries_v29(迁移残留)')
 
     # v24：一单多文件里的「每份文件自己的参数」。
     if _table_exists(cursor, 'order_files'):
@@ -916,6 +923,80 @@ def _migrate_ready_at(cursor, current_version):
         logger.info('迁移：给 %s 张「可取件」老单补上进件时刻（超期归档按它算天数）', filled)
 
 
+def _migrate_lottery_audience(cursor, current_version):
+    """v28 -> v29：lotteries 加 audience（参与资格口径：pickup / all）。
+
+    为什么必须**单独一步、而且排在 v30 之前**：v30 会重建 lotteries，那句
+    `SELECT id, audience, ... FROM lotteries_v29` 要求源表**已经有这一列**。
+    schema 28 的老库没有 —— 2026-12-01 生产上就死在这里：
+    `sqlite3.OperationalError: no such column: audience`，init_database 抛出去，
+    网页服务直接起不来。而 `_schema_work_pending` 早就把「缺 audience」判成
+    「有活干」并备份了整库 —— 也就是说**判据在、动作不在**，
+    这种组合最难查：日志看起来一切正常，只差那一句 ALTER。
+
+    判据用结构、不用版本号（与全文件同一口径）：`_schema_work_pending` 是拿
+    「列在不在」判要不要备份的，这里必须与它**同一个判据**。两边不一致，
+    就是上面那种「判了要备份、却没人真去加列」的形状。
+
+    默认值 'pickup'：schema 28 的活动建的时候只有「近 30 天取件成功」这一种口径，
+    迁移不许替业主把它们放宽成「登录即可参与」—— 那是业务决定，不是迁移该猜的。
+    schema 29 及以后的库（含全新库）这一列本来就在，直接跳过。
+    """
+    if not _table_exists(cursor, 'lotteries'):
+        return
+    if 'audience' in _table_columns(cursor, 'lotteries'):
+        return
+    cursor.execute(
+        "ALTER TABLE lotteries ADD COLUMN audience TEXT NOT NULL DEFAULT 'pickup'")
+    logger.info('迁移：抽奖活动加参与资格口径列 audience（老活动一律 pickup）')
+
+
+def _restore_interrupted_rebuild(cursor, table, orphan):
+    """重建表中途被杀时，把孤儿表 `{table}_v29` 收拾回 `{table}`。返回是否恢复过。
+
+    为什么需要它：**DDL 在 Python 的 sqlite3 里是即时提交的**
+    （不参与事务，见 `_migrate_price_table` 那段同样的说明）。所以
+    `RENAME → CREATE → INSERT → DROP` 这四步里进程一死，磁盘上留下的就是这个现场：
+    `{table}` 是新建的空表（或半新表），数据全在 `{table}_v29` 里。紧接着下次启动，
+    init_database 前面那句 `CREATE TABLE IF NOT EXISTS {table}` 是空操作，
+    于是迁移函数里「结构对不对」的判断会认为**没什么可做**，孤儿表就那么躺着 ——
+    表现是抽奖数据还在盘上、界面上一条都没有，而日志一句错都没有。
+
+    做法与 `_migrate_price_table` 对 `price_rules_v19` 完全一致：
+    **孤儿表在 = 上次没走到 DROP = 这一轮从头重来**。丢掉半成品的新表、旧表改回原名，
+    然后调用方照常把迁移跑完（哪怕版本号已经是 30 —— 此时 {table} 又变回旧结构了）。
+
+    为什么连「新表已经有数据」也丢：新表的数据本来就是从旧表 INSERT 过去的**子集**，
+    而旧表还多带着 prize_name 那四列 —— **奖品的源头在旧表里，新表根本没有**。
+    这一步实测过：只清孤儿、留新表的话，2 期活动的奖品行一个都搬不出来、
+    4 条中奖记录全部落空，而日志只会说「搬了 0 期」。
+    唯一的例外是真的有人在迁移完成之后往新表写过东西（行数比旧表还多）——
+    那种情况下不能丢，只清孤儿表并让人看见一句警告。
+    迁移没跑完时服务本来就起不来（init_database 抛异常），所以正常情况下不会有人写过。
+    """
+    if not _table_exists(cursor, orphan):
+        return False
+    if not _table_exists(cursor, table):
+        cursor.execute('ALTER TABLE %s RENAME TO %s' % (orphan, table))
+        logger.warning('抽奖迁移：上次停在建表之前（进程被杀/断电），'
+                       '已把孤儿表 %s 改回 %s，本轮重新完成迁移', orphan, table)
+        return True
+    old_rows = cursor.execute('SELECT COUNT(*) FROM %s' % orphan).fetchone()[0]
+    fresh_rows = cursor.execute('SELECT COUNT(*) FROM %s' % table).fetchone()[0]
+    if fresh_rows > old_rows:
+        cursor.execute('DROP TABLE %s' % orphan)
+        logger.warning('抽奖迁移：%s 比旧表 %s 还多行（%s > %s），'
+                       '看起来迁移完成之后有人写过新表 —— 已保留新表、只清掉孤儿表，'
+                       '请人工确认这两份数据', table, orphan, fresh_rows, old_rows)
+        return False
+    cursor.execute('DROP TABLE %s' % table)
+    cursor.execute('ALTER TABLE %s RENAME TO %s' % (orphan, table))
+    logger.warning('抽奖迁移：上次停在搬迁之后、删旧表之前（进程被杀/断电），'
+                   '已丢掉半成品的新表、把旧表 %s 改回 %s 并本轮重新完成迁移'
+                   '（旧表里才有 prize_name，奖品的源头在那儿）', orphan, table)
+    return True
+
+
 def _migrate_lottery_prizes(cursor, current_version):
     """v29 -> v30：奖品从活动上拆出来（一期可以多档），中奖标记改指向具体那一档。
 
@@ -935,7 +1016,23 @@ def _migrate_lottery_prizes(cursor, current_version):
     老库重建 lotteries 而不是留着那四列：留着就是第二份会漂移的真相，
     下一个读代码的人会以为奖品还从那儿来。
     """
-    # 新列先补上（重建 lotteries 不影响它，entries 那张表不动结构）
+    # ① **中断恢复排在最前面**：上次若死在 RENAME 与 DROP 之间，先把孤儿表收拾回来。
+    #    不先恢复的话，下面「lotteries 还有 prize_name 吗」这一判会认为无事可做 ——
+    #    数据留在 lotteries_v29 里、界面上一条没有，而日志一句错都不报。
+    #    （DDL 即时提交，事务回滚救不了这一步，理由见 _restore_interrupted_rebuild。）
+    _restore_interrupted_rebuild(cursor, 'lotteries', 'lotteries_v29')
+    _restore_interrupted_rebuild(cursor, 'lottery_entries', 'lottery_entries_v29')
+
+    # ② 两列都先补上（重建 lotteries 只读它、entries 那张表不动结构）。
+    #    audience 正常已由 v29 那一步补过，这里再判一次是**兜底**：
+    #    万一将来有人调换迁移顺序、或者某个库的 v29 被跳过，下面那句
+    #    `SELECT audience ... FROM lotteries_v29` 就会当场 `no such column`
+    #    把整个启动打掉 —— 2026-12-01 生产上正是这个形状。判一次的代价只是两条 PRAGMA。
+    if _table_exists(cursor, 'lotteries') and \
+            'audience' not in _table_columns(cursor, 'lotteries'):
+        cursor.execute(
+            "ALTER TABLE lotteries ADD COLUMN audience TEXT NOT NULL DEFAULT 'pickup'")
+        logger.info('迁移：抽奖活动补 audience 列（v30 重建前兜底，老活动一律 pickup）')
     if _table_exists(cursor, 'lottery_entries') and \
             'win_prize_id' not in _table_columns(cursor, 'lottery_entries'):
         cursor.execute('ALTER TABLE lottery_entries ADD COLUMN win_prize_id INTEGER')
@@ -2017,6 +2114,13 @@ def init_database():
         # 免得又出现「用结构的语句排在产生结构的语句之前」那一类坑。
         _migrate_order_files_backfill(cursor, current_version)
         _migrate_ready_at(cursor, current_version)
+
+        # v29：先补 audience 列，再让 v30 重建 lotteries 时能 SELECT 它。
+        #      **顺序反了就是 2026-12-01 那次事故**：v30 里那句
+        #      `SELECT id, audience, ... FROM lotteries_v29` 在 schema 28 的老库上
+        #      当场 `no such column: audience`，init_database 抛出去、网页服务起不来 ——
+        #      而备份早就做好了，日志看起来一切正常，只差这一句 ALTER。
+        _migrate_lottery_audience(cursor, current_version)
 
         # v30：奖品拆表。必须排在 lottery_prizes / lottery_entries 建成之后
         # （它在两张表之间搬数据、还要给 entries 补 win_prize_id），理由同上那段。
