@@ -17,9 +17,17 @@ const boxHeight = computed(() => `${props.height}px`)
 
 <template>
   <div class="relative w-full" :style="{ height: boxHeight }">
-    <VChart v-if="!empty" :option="option" autoresize />
-    <div v-else class="grid h-full place-items-center">
-      <EmptyState code="00 / NO DATA" :title="emptyText" />
-    </div>
+    <Transition
+      mode="out-in"
+      enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      enter-from-class="opacity-0"
+      leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      leave-to-class="opacity-0"
+    >
+      <VChart v-if="!empty" key="chart" :option="option" autoresize />
+      <div v-else key="empty" class="grid h-full place-items-center">
+        <EmptyState code="00 / NO DATA" :title="emptyText" />
+      </div>
+    </Transition>
   </div>
 </template>

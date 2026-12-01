@@ -171,15 +171,32 @@ onMounted(load)
           </span>
         </template>
 
-        <div v-if="loading && !list.length" class="flex flex-col gap-2">
+        <Transition
+          mode="out-in"
+          enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          enter-from-class="opacity-0"
+          leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          leave-to-class="opacity-0"
+        >
+        <div v-if="loading && !list.length" key="loading" class="flex flex-col gap-2">
           <NSkeleton v-for="index in 3" :key="index" height="104px" :sharp="false" />
         </div>
 
-        <div v-else-if="!list.length" class="panel flex flex-col items-center gap-3 py-12">
+        <div v-else-if="!list.length" key="empty" class="panel flex flex-col items-center gap-3 py-12">
           <EmptyState code="00 / NO REQUEST" :title="emptyHint" hint="学生提交的申请在此列示" />
         </div>
 
-        <ul v-else class="flex flex-col gap-3">
+        <TransitionGroup
+          v-else
+          key="populated"
+          tag="ul"
+          class="flex flex-col gap-3"
+          enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+          enter-from-class="opacity-0 translate-x-1"
+          leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          leave-to-class="opacity-0"
+          move-class="transition duration-[var(--motion-dur-base)] ease-out"
+        >
           <li v-for="item in list" :key="item.id" class="panel p-4">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
@@ -256,7 +273,8 @@ onMounted(load)
               </p>
             </div>
           </li>
-        </ul>
+        </TransitionGroup>
+        </Transition>
       </NTabPane>
     </NTabs>
 

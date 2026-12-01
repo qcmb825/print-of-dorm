@@ -175,9 +175,10 @@ onMounted(() => {
 <template>
   <div class="flex min-h-full">
     <!-- 侧栏同样去掉了卡底（原先是 60% 的 --card 半透明底）。现在全站的区块都只有
-         细线与留白，侧栏也只剩右侧那一条描边 —— 它是页面 chrome 的一部分，不再是一块面板。 -->
+         细线与留白，侧栏也只剩右侧那一条描边 —— 它是页面 chrome 的一部分，不再是一块面板。
+         短视口下侧栏必须自己纵向滚动；sticky 超出的底部不会随主文档滚动变得可达。 -->
     <aside
-      class="sticky top-0 hidden h-screen w-[264px] shrink-0 flex-col border-r lg:flex"
+      class="sticky top-0 hidden h-dvh w-[264px] shrink-0 flex-col overflow-y-auto border-r lg:flex"
       style="border-color: var(--border)"
     >
       <span class="vticks pointer-events-none absolute top-0 right-0 bottom-0" aria-hidden="true" />
@@ -341,7 +342,7 @@ onMounted(() => {
              要在这一层上加回视差之前，先问一句「这里面有没有会重排或重绘的东西」。 -->
         <div>
           <RouterView v-slot="{ Component }">
-            <RouteTransition :transition-key="currentPath" profile="inline" route-root="/staff">
+            <RouteTransition :transition-key="currentPath" profile="inline">
               <component :is="Component" />
             </RouteTransition>
           </RouterView>

@@ -104,6 +104,16 @@ export function statusOption(
         data,
       },
     ],
+    // 饼图百分比以宽高中的较小值为基准，右栏变窄时圆心却仍以画布宽度定位。
+    // 原来的大圆会因此越过左缘；窄画布只收圆环并略移圆心，图例和文字仍保持原字号。
+    media: [
+      {
+        query: { maxWidth: 270 },
+        option: {
+          series: [{ radius: ['46%', '68%'], center: ['38%', '52%'] }],
+        },
+      },
+    ],
   }
 }
 

@@ -325,11 +325,10 @@ onBeforeUnmount(() => {
 function reset(): void {
   fileList.value = []
   rows.value = []
-  quotes.value = []
+  clearQuote()
   remark.value = ''
   presetId.value = null
   mode.value = 'file'
-  quote.value = null
   presetDocOpen.value = false
   // formTouched 一起复位：applyDefaults 只在没动过表单时才生效，不复位的话
   // 「再下一单」的兜底路径（跳转失败留在原地）里，表单会沿用上一单的手改值，
@@ -427,6 +426,19 @@ function scheduleQuote(): void {
  *  **不是「一组一条」**：整单只有一张，明细按份给。 */
 const quotes = ref<EstimateFileQuote[]>([])
 
+/** 文件集或下单路径变了：作废旧请求并立刻撤下旧报价。
+ *  同一批文件只改档位 / 份数 / 单双面时不走这里，旧报价会留到新响应回来。 */
+function clearQuote(): void {
+  ++quoteSeq
+  if (quoteTimer !== null) {
+    window.clearTimeout(quoteTimer)
+    quoteTimer = null
+  }
+  quoting.value = false
+  quote.value = null
+  quotes.value = []
+}
+
 async function refreshQuote(): Promise<void> {
   // 先领一个序号：回来时若不是最新那一次，连同 loading 与失败提示一起丢掉。
   const mySeq = ++quoteSeq
@@ -435,6 +447,7 @@ async function refreshQuote(): Promise<void> {
     quotes.value = []
     if (presetId.value === null) {
       quote.value = null
+      quoting.value = false
       return
     }
     quoting.value = true
@@ -471,9 +484,10 @@ async function refreshQuote(): Promise<void> {
   // 服务端回的 `files` 是逐份小计，顶层 `price` 是这**一张单**的合计。
   // 这里原先按参数分组、一组一次请求 —— 那套对应「多份拆成多个单号」，
   // 而这一版一次提交只建一张单，分组在服务端也已经不再做。
-  quote.value = null
   if (!readyRows.value.length) {
+    quote.value = null
     quotes.value = []
+    quoting.value = false
     return
   }
   quoting.value = true
@@ -497,7 +511,10 @@ async function refreshQuote(): Promise<void> {
       if (one && one.duplex !== row.duplex) row.duplex = one.duplex
     }
   } catch {
-    if (mySeq === quoteSeq) quotes.value = []
+    if (mySeq === quoteSeq) {
+      quote.value = null
+      quotes.value = []
+    }
   } finally {
     if (mySeq === quoteSeq) quoting.value = false
   }
@@ -644,6 +661,7 @@ function onFileChange(options: {
   if (rows.value.some((row) => row.key === id)) return
   const file = options.file.file
   if (!file) return
+  clearQuote()
   rows.value.push({
     key: id,
     file,
@@ -676,7 +694,7 @@ function removeRow(key: string): void {
   // 已经拿到 token 的：立刻还回额度；token 还没回来的交给 prepareRow 里那句 removed 判定。
   if (row?.token) void orderApi.discardPrepared([row.token]).catch(() => {})
   if (row?.uploadId) void chunkApi.cancel(row.uploadId).catch(() => {})
-  quote.value = null
+  clearQuote()
   scheduleQuote()
 }
 
@@ -694,8 +712,7 @@ function applyRowToAll(row: FileRow): void {
 
 /** 换路径（文件 ↔ 预设）：两边都清一次。 */
 watch(mode, () => {
-  quote.value = null
-  quotes.value = []
+  clearQuote()
   if (usingPreset.value) {
     if (presetId.value !== null) scheduleQuote()
   } else if (rows.value.some((item) => item.status !== 'ready')) {
@@ -707,7 +724,7 @@ watch(mode, () => {
 
 /** 换打印服务 → 它的纸与价都变了。 */
 watch(presetId, () => {
-  quote.value = null
+  clearQuote()
   if (usingPreset.value) scheduleQuote()
 })
 
@@ -977,10 +994,19 @@ onMounted(async () => {
       </section>
     </Transition>
 
-    <!-- 未完成的大文件上传：列出全部，每条给「放弃」入口 -->
-    <section
-      v-for="session in pending"
-      :key="session.upload_id"
+    <!-- 未完成的大文件上传：列出全部，每条给「放弃」入口。
+         容器常驻，最后一条被终止时也有离场过渡。 -->
+    <TransitionGroup
+      tag="div"
+      enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+      enter-from-class="opacity-0 translate-x-1"
+      leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      leave-to-class="opacity-0"
+      move-class="transition duration-[var(--motion-dur-base)] ease-out"
+    >
+      <section
+        v-for="session in pending"
+        :key="session.upload_id"
       class="panel mb-4 flex items-start gap-3 p-3.5"
       role="status"
     >
@@ -1011,7 +1037,8 @@ onMounted(async () => {
       <NButton size="small" @click="cancelSession(session.upload_id)" :disabled="submitting">
         终止上传
       </NButton>
-    </section>
+      </section>
+    </TransitionGroup>
 
     <PageHeader
       heading="md"
@@ -1068,8 +1095,15 @@ onMounted(async () => {
 
       <!-- 预设模式：上传区整块换成预设选择。**不是把上传框 disabled 掉** ——
            置灰的拖拽区还在那儿招手，学生照样会把文件拖上去，然后什么也不发生。 -->
-      <template v-if="usingPreset">
-        <NFormItem label="选择预设打印服务" :show-feedback="false" class="!mb-0">
+      <Transition
+        mode="out-in"
+        enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+        enter-from-class="opacity-0 translate-y-1"
+        leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+        leave-to-class="opacity-0"
+      >
+        <div v-if="usingPreset" key="preset">
+          <NFormItem label="选择预设打印服务" :show-feedback="false" class="!mb-0">
           <NSelect
             v-model:value="presetId"
             :options="presetOptions"
@@ -1134,7 +1168,7 @@ onMounted(async () => {
             查看附带文档{{ selectedPreset.doc_name ? ` · ${selectedPreset.doc_name}` : '' }}
           </NButton>
         </div>
-      </template>
+        </div>
 
       <!-- 关掉 Naive 自带的文件列表：下面那块「已选文件」才是真正的列表
            （每份带自己的打印参数与上传状态）。不关的话 Naive 会再画一份，
@@ -1142,6 +1176,7 @@ onMounted(async () => {
            点它的删除也只会删掉同一份的另一半。 -->
       <NUpload
         v-else
+        key="file"
         v-model:file-list="fileList"
         :default-upload="false"
         :multiple="true"
@@ -1172,13 +1207,20 @@ onMounted(async () => {
           </div>
         </NUploadDragger>
       </NUpload>
+      </Transition>
 
       <!-- 已选文件：**每份一行**，各自带一套打印参数与自己那份的上传状态。
            选完就自动预上传（还没下单）—— 学生不必知道后面那一步叫什么，
            他只需要看到「文件传上去了没有」。 -->
-      <div
-        v-if="!usingPreset && rows.length"
+      <TransitionGroup
+        v-if="!usingPreset"
+        tag="div"
         class="mt-3 space-y-2"
+        enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+        enter-from-class="opacity-0 translate-x-1"
+        leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+        leave-to-class="opacity-0"
+        move-class="transition duration-[var(--motion-dur-base)] ease-out"
       >
         <div
           v-for="row in rows"
@@ -1303,7 +1345,7 @@ onMounted(async () => {
              正是刚选完文件的这一刻最容易被误解的事（上一版确实会拆成几个单号）。
              份数范围也写在这儿：每行的输入框本来就夹着 1-50，但一屏小字里
              不写出来的话，学生只会在按到边界时才撞上。 -->
-        <p v-if="rows.length" class="text-xs text-ink-3">
+        <p v-if="rows.length" key="batch-note" class="text-xs text-ink-3">
           <template v-if="rows.length > 1">
             共 {{ rows.length }} 份文件 · 会合成
             <strong class="text-ink-2">一张单、一个单号</strong>；
@@ -1311,7 +1353,7 @@ onMounted(async () => {
           </template>
           每份份数 {{ COPIES_MIN }}–{{ COPIES_MAX }}。
         </p>
-      </div>
+      </TransitionGroup>
 
       <!-- ② 打印参数 -->
       <StageHead

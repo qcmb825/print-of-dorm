@@ -176,7 +176,9 @@ onMounted(load)
         <StatCard label="近 7 天新增" :value="userStats?.new_7d ?? 0" accent />
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-[2fr_1fr]">
+      <!-- fr 轨道的默认下限是内容最小宽度。ECharts 会把上一次量到的像素宽度写进内部画布，
+           窗口拉宽后这个旧宽度又反过来撑住轨道；把下限归零，列宽才始终由当前可用空间决定。 -->
+      <div class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section class="panel p-4">
           <h3 class="mb-1 font-heading text-base font-bold">近 14 天订单量</h3>
           <p class="tech-label mb-3 text-ink-3 text-2xs">Orders / day</p>

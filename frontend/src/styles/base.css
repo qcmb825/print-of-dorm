@@ -194,6 +194,13 @@
     writing-mode: vertical-rl;
   }
 
+  /* 手机在介绍与凭据表单之间切换时复用全站进场，不改变桌面双栏的初始呈现。 */
+  @media (max-width: 1023px) {
+    .login-mobile-enter {
+      animation: motion-enter var(--motion-dur-base) var(--motion-ease-out);
+    }
+  }
+
   /* 数据单元（.panel-raised）：**保留一圈细描边**，但同样无底色、无圆角、无投影。
    *
    * 与 .panel 分开是因为角色不同 —— 它是重复网格里的一个格（指标卡、学生端汇总格）。
@@ -301,14 +308,18 @@
    * 新的长出来"，两件东西各自为政。改成**一整条**指示器沿导航滑到目标项 ——
    * 机器换刀时刀架是整体移动的，不是每把刀各自冒出来。
    *
-   * 几何：滑块保持 1px 的基准尺寸，用 scaleX/scaleY 撑到目标长度，
-   * 所以长度变化也只是合成属性（不写 width/height 过渡）。
-   * 厚度恒定：横向 2px 高、纵向 2px 宽 —— 缩放只走长轴，不会被拉粗。
+   * 几何：滑动只改 translate3d；目标长度在测量时直接写成实际尺寸，不做尺寸过渡。
+   * 可见厚度恒为 2px；纵向条与激活块左缘都保持竖直，背景的斜切只留在右缘。
+   * 尺寸必须按真实目标写入，不能拉伸一根细线，否则边缘会被插值成半透明。
    *
    * `will-change` 在这里安全：它是空壳元素，内部没有任何 fixed/sticky 后代
    * （第 2 节的包含块禁令针对的是"肚子里装着布局"的容器）。
    * 首次定位由 JS 直接写终值、不加过渡（useNavSlider 的 first 标记），
    * 否则页面一进来指示器会从左上角滑到激活项，像一次多余的开场。 */
+  [data-nav-slider] {
+    --nav-cut: 6px;
+  }
+
   .nav-slider {
     position: absolute;
     background-color: var(--accent-text);
@@ -823,10 +834,9 @@
     box-shadow: inset 0 0 0 2px var(--primary-foreground);
   }
 
-  /* 导航激活块：三处导航的激活色条都被 nav-slider 接管了，
-     clip 切到的只是这块 muted 底，内容居中、边缘 6px 让位足够。 */
+  /* 导航激活块：左缘与指示线保持竖直，斜切只留在背景的右缘。 */
   .nav-link--active {
-    clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+    clip-path: polygon(0 0, 100% 0, calc(100% - var(--nav-cut, 6px)) 100%, 0 100%);
   }
 
   /* inline-flex 是刻意的：眉题与巨题排在**同一行**（基线对齐），
@@ -1954,7 +1964,8 @@
     opacity: 0;
   }
 
-  /* 子页新页只做 1.5% 的纵深归位；视觉冲击由百叶承担，不附加横向滑动。 */
+  /* 子页档：接回站点既有的横向接入语汇。--motion-route-enter-x / -leave-x 这两条令牌
+     本来就是为它预留的。 */
   .route-stage[data-profile='inline'].route-enter-active {
     transition:
       opacity var(--veil-part) var(--motion-ease-out) var(--veil-hold),
@@ -1968,11 +1979,11 @@
   }
 
   .route-stage[data-profile='inline'].route-enter-from {
-    transform: scale(var(--motion-route-enter-scale));
+    transform: translateX(var(--motion-route-enter-x));
   }
 
   .route-stage[data-profile='inline'].route-leave-to {
-    transform: scale(var(--motion-route-leave-scale));
+    transform: translateX(var(--motion-route-leave-x));
   }
 
   /* 外壳档的显式护栏：万一哪天有人给 .route-enter-from 补了一句位移，
@@ -2018,67 +2029,64 @@
     visibility: visible;
   }
 
-  /* 百叶板：五条斜切板**错峰咬合**封屏、同向依次让开（2026-11-23 重设计，
-   * 替代单板擦除）。每条板宽 28%、横向步进 24%（4% 重叠是为接缝不留光缝）；
-   * 斜切角会让板上下缘各偏出约 height·tan(4°)，左起 −9% 的余量就是为它留的。
+  /* 擦除面板：一块斜切面板**单向穿过整屏**，两层。
    *
-   * 错峰关系（恒等式的另一半，tokens.css 里是时长那一半）：
-   * 板 i 的起步 = latch + i·step，滑动时长 = gate − 4·step ——
-   * 于是**末条板恰好在 latch+gate 那帧咬合**（= @after-leave = 换手帧），
-   * 早一帧露馅、晚一帧白遮；让开相位同理，末条板在 hold+part 那帧走完。
-   * step 只是相位偏移，不是等待上一片结束的间隔：单片时长 gate−4·step 大于 step，
-   * 相邻叶片在运动中重叠，不是逐片接力。
-   * 起步位移用 vw 而不是自身宽度的百分比：板条 left 各不相同，
-   * −125vw 保证五条板全在屏外左侧，+125vw 保证全出右侧。 */
-  .route-veil__slat {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: calc(-9% + var(--i) * 24%);
-    width: 28%;
-    background-color: var(--veil-mat);
-    /* 左侧套准线让相邻板在拼版位也有边界，而不是五条同色板融成一整块。 */
-    box-shadow: -1px 0 0 var(--veil-hairline);
-    transform: translate3d(-125vw, 0, 0) skewX(var(--motion-route-wipe-skew));
-    /* 机械动作一律 --motion-ease-out。用 --motion-ease-in-out（cubic-bezier(.77,0,.175,1)）
-       前 1/3 时间几乎不动，点下导航后会有约 100ms 的「没反应」，
-       而那正是用户盯着看的瞬间 —— 观感比同时长的 ease-out 还慢。 */
-    transition:
-      transform calc(var(--veil-gate) - 4 * var(--veil-slat-step)) var(--motion-ease-out)
-        calc(var(--veil-latch) + var(--i) * var(--veil-slat-step));
-  }
-
-  /* 五片统一 --veil-mat，不再交替黑灰；片间分界只由几何错峰与前缘套准线表达。 */
-
-  /* 黄层。**必须在板条之前出现在 DOM 里**（同一层叠层下 DOM 顺序就是绘制顺序）。
-     它整个行程都比板条多走一个 --motion-route-wipe-lead，于是两个相位里都能从板条的
-     边下露出一条黄边：出相位它领先、入相位它殿后 —— 与回执条「黄带先进后出」同一条规矩。
-     它是**整幅一层**（118% 宽、自身百分比位移，与板条的 vw 位移是两套路，别对齐错对象）：
-     黄层是衬边不是拼版，板缝的那几像素黄由板条的重叠自然切断，不需要它也分条。 */
+   * 出相位：从屏幕左侧外滑到「正好完全盖住」；那一帧就是 DOM 换手帧（= @after-leave）。
+   * 入相位：不停留，沿**同一方向**继续滑出右侧，把新页让出来。
+   * 于是「全屏被遮死」的窗口只有换手那一帧，而不是更早那版两扇幕布咬合方案的 480/600ms。
+   *
+   * 宽度取 118%、左移 9%：斜切角会让面板上下缘各偏出约 height·tan(4°)，
+   * 不留这个余量，「完全盖住」那一帧会在上下角露出缝隙。
+   *
+   * 材质与 .route-stage 同尺度（48px 网格），换场时网格是"跟着面板一起走"而不是
+   * 被抹平成一块纯色。**不要**换成 .grid-lines —— 那是 32px，两套尺度会打架。 */
+  .route-veil__wipe,
   .route-veil__wipe-under {
     position: absolute;
     top: 0;
     bottom: 0;
     left: -9%;
     width: 118%;
-    background-color: var(--primary);
     transform: translate3d(-100%, 0, 0) skewX(var(--motion-route-wipe-skew));
+    /* 机械动作一律 --motion-ease-out。用 --motion-ease-in-out（cubic-bezier(.77,0,.175,1)）
+       前 1/3 时间几乎不动，点下导航后会有约 100ms 的「没反应」，
+       而那正是用户盯着看的瞬间 —— 观感比同时长的 ease-out 还慢。 */
     transition: transform var(--veil-gate) var(--motion-ease-out) var(--veil-latch);
   }
 
-  /* 每条板前缘的扫描边：1px 发丝线 + 1px 青线 + 1px 白核心 + 光晕。
-   * 它挂在板条自己**朝行进方向的那条边**上、跟着一起走，所以重绘面积只有那几条窄边。
-   * 五条错峰的发光边依次咬合，是这场换场「拼版感」的主要来源。
+  .route-veil__wipe {
+    background-color: var(--veil-mat);
+    background-image:
+      linear-gradient(var(--veil-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--veil-grid) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+
+  /* 黄层。**必须在黑层之前出现在 DOM 里**（同一层叠层下 DOM 顺序就是绘制顺序）。
+     它整个行程都比黑层多走一个 --motion-route-wipe-lead，于是两个相位里都能从黑层的
+     边下露出一条黄边：出相位它领先（黑层的边还没扫到，它先铺过去了）、入相位它殿后
+     （黑层让开一条，它还在下面）—— 与回执条「黄带先进后出」是同一条规矩。
+     不画网格：黄层是黑层的衬边，铺满网格会让那条几像素的边看着发脏。 */
+  .route-veil__wipe-under {
+    background-color: var(--primary);
+  }
+
+  /* 面板前缘的扫描边：1px 发丝线 + 1px 青线 + 1px 白核心 + 光晕。
+   * 它挂在黑层自己**朝行进方向的那条边**上、跟着一起走，所以重绘面积只有那条窄边
+   * （全屏的百分之几），而不是"一条线横扫全屏"那种每秒几千像素的全屏重绘。
    *
    * 亮度走 --scan-line（取 --status-printing），它在暗面板上是看得见的；
    * 光晕用 --veil-accent-tint —— 面板恒暗，所以这一支也固定是暗底上的黄。 */
-  .route-veil__slat::before {
+  .route-veil__wipe::before {
     position: absolute;
     top: 0;
     bottom: 0;
     right: 0;
     width: 3px;
     content: '';
+    /* 三段而不是两段：内侧 1px 暗发丝线（面板的"厚度"）→ 中间 1px 青线 → 最外
+       1px 热核心。最外那一线落在**前缘本身**上，所以板子扫过来时最先看到的是一根
+       白亮的边，后面才跟着颜色 —— 单色 3px 条看着是"贴了一条胶带"。 */
     background: linear-gradient(
       to right,
       var(--veil-hairline) 0 1px,
@@ -2088,8 +2096,8 @@
     box-shadow: 0 0 10px 0 var(--veil-accent-tint);
   }
 
-  /* 封屏：板条滑到各自的拼版位 —— 末条板到位那一帧就是换手帧。 */
-  .route-veil[data-phase='out'] .route-veil__slat {
+  /* 离场：面板滑到「正好完全盖住」——这一帧就是换手帧。 */
+  .route-veil[data-phase='out'] .route-veil__wipe {
     transform: translate3d(0, 0, 0) skewX(var(--motion-route-wipe-skew));
   }
 
@@ -2097,88 +2105,36 @@
     transform: translate3d(var(--motion-route-wipe-lead), 0, 0) skewX(var(--motion-route-wipe-skew));
   }
 
-  /* 连点不重新演一遍封屏。
-   * 从 'out' 重入：不改 transform 与 animation-name，正在封屏的板条沿原曲线继续。
-   * 从 'in' 重入：以下规则只提供静态终点与**供 RouteVeil 读取的计算时长**。
-   * transition-property:none 防止 CSS 再建一条竞争动画；RouteVeil 已在更新前捕获
-   * 每片板条的实际矩阵，随后用 WAAPI 从该矩阵连续收到终点，不会瞬间盖黑。
-   * 下一轮揭开仍由独立的 release 动画给出确定的完成事件。 */
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__slat {
-    animation: none;
-    transition-property: none;
-    transition-duration: calc(var(--veil-gate) - 4 * var(--veil-slat-step));
-    transition-delay: calc(var(--veil-latch) + var(--i) * var(--veil-slat-step));
-    /* 起步速度为零：先制动再收回，避免中断瞬间猛然后退。 */
-    transition-timing-function: var(--motion-ease-in-out);
-    transform: translate3d(0, 0, 0) skewX(var(--motion-route-wipe-skew));
-  }
-
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__wipe-under {
-    animation: none;
-    transition-property: none;
-    transition-duration: var(--veil-gate);
+  /* 重入：上一次换场还没走完就又点了一次导航，面板多半已经在半路上了，
+     再等 --veil-latch 那一段空拍就是一次肉眼看得见的卡顿。
+     空拍只在一次完整换场的开头才有意义 —— 那一下是留给「旧页先自己淡掉一点」的。
+     闭合早于换手永远安全（多遮一段），闭合晚于换手才会露馅。 */
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__wipe,
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__wipe-under {
     transition-delay: 0ms;
-    transition-timing-function: var(--motion-ease-in-out);
-    transform: translate3d(var(--motion-route-wipe-lead), 0, 0) skewX(var(--motion-route-wipe-skew));
   }
 
-  /* 让开：transform 与 transition-* 在同一次样式重算里一起变，浏览器会为这次变化
-     新建一条带新 delay 的过渡，于是「先停在拼版位等 --veil-hold，再错峰滑出右侧」
-     完全由 CSS 排出来，不依赖任何 JS 计时器。
-     黄层的落点把那个 lead 减掉，否则它收尾时会留一条 3% 宽的黄边贴在屏幕右边。 */
-  .route-veil[data-phase='in'] .route-veil__slat {
-    transition-duration: calc(var(--veil-part) - 4 * var(--veil-slat-step-out));
-    transition-delay: calc(var(--veil-hold) + var(--i) * var(--veil-slat-step-out));
-    /* 封屏要快，揭开不能被 ease-out 一脚踢出去。进出场共用总时长令牌，
-       仅在让开相位换成起步与收尾都柔和的曲线。 */
-    transition-timing-function: var(--motion-ease-in-out);
-    transform: translate3d(125vw, 0, 0) skewX(var(--motion-route-wipe-skew));
-  }
-
+  /* 入场：transform 与 transition-* 在同一次样式重算里一起变，浏览器会为这次变化
+     新建一条带新 delay 的过渡，于是「先停在盖住位等 --veil-hold，再以 --veil-part
+     沿同方向滑出去」完全由 CSS 排出来，不依赖任何 JS 计时器。
+     停在盖住位的这一段就是休止符，也是 DOM 换手真正发生的地方。
+   *
+   * 落点必须**显式写出来**：基类的落点是 −100%（屏外左侧），而入场要去屏外右侧。
+   * 黄层的落点同样把那个 lead 减掉，否则它收尾时会留一条 3% 宽的黄边贴在屏幕右边，
+   * 直到 settle() 把整层切掉才消失。 */
+  .route-veil[data-phase='in'] .route-veil__wipe,
   .route-veil[data-phase='in'] .route-veil__wipe-under {
     transition-duration: var(--veil-part);
     transition-delay: var(--veil-hold);
-    transition-timing-function: var(--motion-ease-in-out);
+  }
+
+  .route-veil[data-phase='in'] .route-veil__wipe {
+    transform: translate3d(100%, 0, 0) skewX(var(--motion-route-wipe-skew));
+  }
+
+  .route-veil[data-phase='in'] .route-veil__wipe-under {
     transform: translate3d(calc(100% - var(--motion-route-wipe-lead)), 0, 0)
       skewX(var(--motion-route-wipe-skew));
-  }
-
-  /* 重入场次的「让开」仍是一条新的显式动画。它既避免重入时缺失 transitionend，
-   * 又让「处理点击」与「最终揭幕」保持分离：中途连续收回幕布、换字，此处才柔和退场。
-   * backwards 让每片在错峰前保持拼版位；演完由 forwards 钉在屏外右侧。
-   * 每条片上确实有 veil-slat-release，RouteVeil 可以按真实 CSSAnimation 收尾。 */
-  .route-veil[data-phase='in'][data-run='re'] .route-veil__slat {
-    transition: none;
-    animation: veil-slat-release calc(var(--veil-part) - 4 * var(--veil-slat-step-out))
-      var(--motion-ease-in-out) calc(var(--veil-hold) + var(--i) * var(--veil-slat-step-out)) both;
-  }
-
-  .route-veil[data-phase='in'][data-run='re'] .route-veil__wipe-under {
-    transition: none;
-    animation: veil-under-release var(--veil-part) var(--motion-ease-in-out) var(--veil-hold) both;
-  }
-
-  /* 整版纹理：48px 网格 + 240px 十字准星，板条咬合之后压上来。
-   * 它独立成层而不是画在板条上 —— 板条有 4% 重叠，各画各的网格会在接缝处错位，
-   * 一层整版就没这个问题。两个相位各一段动画：封屏后淡入（带 1.5% 的「压版」缩放），
-   * 让开时比板条更快淡掉 —— 板缝一开的瞬间底下是新页，纹理必须已经走了。 */
-  .route-veil__plate {
-    position: absolute;
-    inset: 0;
-    background-image:
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cpath d='M120 113v14M113 120h14' fill='none' stroke='%23ffffff' stroke-opacity='0.13' stroke-width='1'/%3E%3C/svg%3E"),
-      linear-gradient(var(--veil-grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--veil-grid) 1px, transparent 1px);
-    background-size:
-      240px 240px,
-      48px 48px,
-      48px 48px;
-    background-position: center;
-    opacity: 0;
-  }
-
-  .route-veil[data-phase='in'] .route-veil__plate {
-    animation: veil-plate-in calc(var(--veil-hold) * 0.18) var(--motion-ease-out) both;
   }
 
   /* 读数层：一个**固定在屏幕上的版面**，不跟面板走。
@@ -2189,16 +2145,6 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-  }
-
-  /* out 只负责合版，HUD 不提前压到旧页上；in 的 hold 才执行第二幕。
-     hold 结束后由父层统一退出，避免每个装饰各跑一套退场动画。 */
-  .route-veil[data-phase='out'] .route-veil__hud {
-    opacity: 0;
-  }
-
-  .route-veil[data-phase='in'] .route-veil__hud {
-    animation: veil-read-out var(--veil-part) var(--motion-ease-in-out) var(--veil-hold) both;
   }
 
   /* 中心读数：横竖都在正中。读数占着屏幕中心这件事，是那条 2px 套准线被删掉的原因
@@ -2244,30 +2190,20 @@
      窄屏放不下这一排时让它换行（页名一行、代号一行），而不是砍掉哪一个 ——
      两个都是信息，挤着读不出来的才该砍。 */
   .route-veil__hud-line {
-    display: grid;
-    width: 100%;
-    min-height: 40px;
-    justify-items: center;
-  }
-
-  .route-veil__hud-value {
-    grid-area: 1 / 1;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: center;
     gap: 10px 20px;
-    max-width: 100%;
   }
 
   .route-veil__hud-title {
     font-family: var(--stack-heading);
-    font-size: 22px;
+    font-size: 24px;
     font-weight: 700;
     letter-spacing: 0.12em;
     margin-right: -0.12em;
-    /* 落版之后页名退到二级：主角是巨号词，页名是它的注记，用纸白不用琥珀
-       （琥珀在这一版里已经给了斜梁与编号块，第三处就花了）。 */
+    /* 巨词是主角，中文页名退为纸白注记；琥珀只留给斜梁与编号块。 */
     color: var(--background);
   }
 
@@ -2279,10 +2215,8 @@
     color: var(--veil-ink-code);
   }
 
-  /* 巨号落版：纸白窄体词 + 琥珀骑字斜梁（2026-11-23）。
-   * 词就是页面上那个出血幽灵字的同一支（route.meta.en / 外壳代号），
-   * 暗版上的白字 + 琥珀梁对应官方 PV 里 VECTOR BREAKTHROUGH 那一类构图 ——
-   * 这也是全站斜梁唯一一次骑在**纸白**字上（页面上骑的是暖墨字）。 */
+  /* 巨词 + 骑字斜梁：中场的视觉主体，中文页名只作注记。
+   * 整个组合仍由原有的 read 动画负责，不增加一段中场等待。 */
   .route-veil__word-wrap {
     position: relative;
     display: inline-flex;
@@ -2293,51 +2227,17 @@
   .route-veil__word {
     position: relative;
     z-index: 1;
-    display: grid;
-    overflow: hidden;
     max-width: 94vw;
     font-family: var(--stack-heading);
     font-size: clamp(56px, 12vw, 190px);
     font-weight: 700;
     line-height: 0.94;
-    min-height: 0.94em;
     letter-spacing: 0.04em;
     color: var(--background);
     text-transform: uppercase;
     white-space: nowrap;
   }
 
-  .route-veil__word-value {
-    grid-area: 1 / 1;
-    white-space: nowrap;
-  }
-
-  /* out-in：90ms 退出完成后才让 140ms 新值进入，巨号词不叠影。
-   * 外层 min-height 保留行框，空场时不挤压上下版面；位移只保留很小的方向提示。 */
-  .veil-target-enter-active {
-    transition:
-      opacity var(--motion-dur-route-target-in) var(--motion-ease-out),
-      transform var(--motion-dur-route-target-in) var(--motion-ease-out);
-  }
-
-  .veil-target-leave-active {
-    pointer-events: none;
-    transition:
-      opacity var(--motion-dur-route-target-out) var(--motion-ease-in-out),
-      transform var(--motion-dur-route-target-out) var(--motion-ease-in-out);
-  }
-
-  .veil-target-enter-from {
-    opacity: 0;
-    transform: translate3d(0, 0.1em, 0);
-  }
-
-  .veil-target-leave-to {
-    opacity: 0;
-    transform: translate3d(0, -0.08em, 0);
-  }
-  /* 斜梁：与 .title-beam 同一几何（22px 斜切、34% 高、左右各出 18px），
-     进场是 scaleX 从左扫开 —— 「印色带」而不是「浮出来」。 */
   .route-veil__beam {
     position: absolute;
     z-index: 0;
@@ -2347,99 +2247,17 @@
     height: 34%;
     background-color: var(--primary);
     clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 0 100%);
-    transform: scaleX(0);
+    transform: scaleX(1);
     transform-origin: left center;
   }
 
-  /* 编号块：琥珀底暗字的小牌（暗版上的「黑块眉题」对应物 —— 页面上是黑块纸字，
-     这里底是暗的，块就反过来用琥珀）。与巨号词同词时不显示（外壳档 STAFF 之类，
-     模板里已经判了 word === code 不出这块）。 */
   .route-veil__hud-chip {
     align-self: center;
     padding: 4px 9px 3px;
-    font-family: var(--stack-mono);
     font-size: 15px;
-    font-weight: 700;
     letter-spacing: 0.12em;
     color: var(--veil-mat);
     background-color: var(--primary);
-  }
-
-  /* 四角钉版准星：两条 1px 线在中心成 +，封屏后从 1.5 倍收紧钉入。
-     位置避开右下角的三角阵列（那一角归协议读数）。 */
-  .route-veil__cross {
-    position: absolute;
-    width: 26px;
-    height: 26px;
-    opacity: 0;
-  }
-
-  .route-veil__cross::before,
-  .route-veil__cross::after {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    content: '';
-    background-color: var(--veil-hairline);
-  }
-
-  .route-veil__cross::before {
-    width: 26px;
-    height: 1px;
-    transform: translate(-50%, -50%);
-  }
-
-  .route-veil__cross::after {
-    width: 1px;
-    height: 26px;
-    transform: translate(-50%, -50%);
-  }
-
-  .route-veil__cross--tl {
-    top: 7%;
-    left: 6%;
-  }
-
-  .route-veil__cross--tr {
-    top: 7%;
-    right: 6%;
-  }
-
-  .route-veil__cross--bl {
-    bottom: 9%;
-    left: 6%;
-  }
-
-  .route-veil__cross--br {
-    right: 6%;
-    bottom: 22%;
-  }
-
-  /* 制版细线：两端淡出，固定在中下部 64% 宽的轨道内。只随版式明暗，
-     不再用一次横穿屏幕的扫动制造额外的视觉噪声。 */
-  .route-veil__scanline {
-    position: absolute;
-    right: 18%;
-    bottom: 20%;
-    left: 18%;
-    height: 1px;
-    overflow: hidden;
-    opacity: 0;
-  }
-
-  .route-veil__scanline::before {
-    position: absolute;
-    inset: 0;
-    content: '';
-    background: linear-gradient(
-      90deg,
-      transparent,
-      var(--veil-ink-code) 30% 70%,
-      transparent
-    );
-    /* 固定在轨道内，只改变透明度。旧版整条青光从左侧扫到右侧，
-       相位切换时又跳回起点，运动方向与板条、读数都互相争抢。 */
-    transform: none;
   }
 
   /* 右下角：三角阵列 + 协议号。**位置对着页面自己的水印大字**（那份也是右下角贴边的
@@ -2488,95 +2306,53 @@
     background-color: transparent;
   }
 
-  /* gate 结束已经进入 in：第二幕全部使用 hold 内的相对时序。
-     首趟读数从轻淡入开始；重入保留当前读数，只让巨号词重新落版。 */
+  /* 读数的进出**与面板的滑动同时**，不再等"盖死"那一拍：
+     出相位它跟着面板一起进来（淡入 + 14px 滑动，方向与面板一致，读起来是"边扫过、字浮出"），
+     入相位它跟着面板一起退走。两段各自挂在所在相位的时长上 —— 进场用 --veil-gate、
+     退场用 --veil-part —— 所以关键帧里的百分比永远是"这一次滑动内部的切分"，
+     改令牌不用回来动这里，也不存在动画与相位各跑一套时钟的错位。
+     三角阵列与协议号各晚 8% 起步：两块错开两帧，是同一块版面在自检，不是排队进场。 */
+  .route-veil[data-phase='out'][data-run='first'] .route-veil__word {
+    animation: veil-word-in var(--veil-gate) var(--motion-ease-out) var(--veil-latch) both;
+  }
+
+  .route-veil[data-phase='out'][data-run='first'] .route-veil__beam {
+    animation: veil-beam-in calc(var(--veil-gate) * 0.6) var(--motion-ease-out)
+      calc(var(--veil-latch) + var(--veil-gate) * 0.25) both;
+  }
+
+  .route-veil[data-phase='out'] .route-veil__read {
+    animation: veil-read-in var(--veil-gate) var(--motion-ease-out) var(--veil-latch) both;
+  }
+
+  .route-veil[data-phase='out'] .route-veil__corner {
+    animation: veil-read-in var(--veil-gate) var(--motion-ease-out)
+      calc(var(--veil-latch) + var(--veil-gate) * 0.08) both;
+  }
+
+  /* 打断（连点导航）时走另一条：读数**已经在屏幕上亮着了**，再演一遍"从零浮现"
+     就是一次肉眼可见的闪。这里换成"重新对准" —— 从半亮起、很快回到满亮，
+     文字在同一个动作里换成新的目标页（retarget 已经把 target 改写过了）。
+     三角阵列晚一点点，与正常进场保持同一条节奏；特异性比上面那条高，所以自然胜出。 */
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__read {
+    animation: veil-read-resync calc(var(--veil-gate) * 0.3) var(--motion-ease-out) both;
+  }
+
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__corner {
+    animation: veil-read-resync calc(var(--veil-gate) * 0.3) var(--motion-ease-out)
+      calc(var(--veil-gate) * 0.06) both;
+  }
+
   .route-veil[data-phase='in'] .route-veil__read {
-    animation: veil-read-in calc(var(--veil-hold) * 0.36) var(--motion-ease-out) both;
+    animation: veil-read-out var(--veil-part) var(--motion-ease-out) var(--veil-hold) both;
   }
 
   .route-veil[data-phase='in'] .route-veil__corner {
-    animation: veil-read-in calc(var(--veil-hold) * 0.36) var(--motion-ease-out)
-      calc(var(--veil-hold) * 0.08) both;
+    animation: veil-read-out var(--veil-part) var(--motion-ease-out)
+      calc(var(--veil-hold) + var(--veil-part) * 0.08) both;
   }
 
-  /* out 相位内改目标不会重播读数；in 相位重入只重印巨号词，父层不熄灭。 */
-
-  /* 读数与右下角的退场统一交给 .route-veil__hud，不在子层重复执行。 */
-  .route-veil[data-phase='in'][data-run='re'] .route-veil__read,
-  .route-veil[data-phase='in'][data-run='re'] .route-veil__corner {
-    animation: none;
-    opacity: 1;
-    transform: none;
-  }
-
-  /* 落字使用同一条归一化时间线：
-   * 读数满亮 = 0.36×0.30 = 10.8% hold；巨号开始显形 = 0.06+0.375×0.12 = 10.5% hold。
-   * 斜梁在巨号揭示后段接入，55% hold 完成，余下 45% hold 静版阅读（180/216ms）。 */
-  .route-veil[data-phase='in'] .route-veil__word {
-    animation: veil-word-in calc(var(--veil-hold) * 0.375) var(--motion-ease-out)
-      calc(var(--veil-hold) * 0.06) both;
-  }
-
-  .route-veil[data-phase='in'] .route-veil__beam {
-    animation: veil-beam-in calc(var(--veil-hold) * 0.2) var(--motion-ease-out)
-      calc(var(--veil-hold) * 0.35) both;
-  }
-
-  .route-veil[data-phase='in'] .route-veil__cross {
-    animation: veil-cross-in calc(var(--veil-hold) * 0.16) var(--motion-ease-out) both;
-  }
-
-  .route-veil[data-phase='in'] .route-veil__scanline {
-    animation: veil-scanline-in calc(var(--veil-hold) * 0.18) var(--motion-ease-out)
-      calc(var(--veil-hold) * 0.16) both;
-  }
-
-  /* 细线随 HUD 父层统一退场。 */
-
-  /* 揭幕途中改目标：静态值是中断动作的终点，不是立即绘制的新画面。
-     RouteVeil 从旧帧插值到这里；duration/delay/easing 保留供 WAAPI 读取。
-     目标词与中文章名另由局部 veil-target 过渡，不触发整层 HUD 重播。 */
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__hud,
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__plate,
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__read,
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__corner,
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__cross,
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__scanline {
-    animation: none;
-    transition-property: none;
-    transition-duration: calc(var(--veil-gate) * 0.3);
-    transition-delay: 0ms;
-    transition-timing-function: var(--motion-ease-out);
-    opacity: 1;
-    transform: none;
-  }
-
-  .route-veil[data-phase='out'][data-run='re'] .route-veil__word,
-  .route-veil[data-phase='out'][data-run='re'] .route-veil__beam {
-    animation: none;
-    opacity: 1;
-    letter-spacing: 0.04em;
-    transform: none;
-  }
-
-  .route-veil[data-phase='out'][data-run='re'] .route-veil__beam {
-    transform: scaleX(1);
-  }
-
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] .route-veil__scanline {
-    opacity: 0.45;
-  }
-
-  /* 准星在最终 hold 内只重新落版一次；中断收回期间保持现状，不额外闪现。 */
-
-  /* 巨号词与斜梁不另演退场，随 HUD 父层在揭幕前 42% 柔和退出。
-     斜梁已经扫开的几何在 hold 结束后继续保持，避免先缩回零宽再消失。 */
-  .route-veil[data-phase='in'] .route-veil__beam {
-    transform: scaleX(1);
-  }
-
-  /* 窄屏：同比收一档（桌面那套撑到 36px 页名 / 40px 三角，小屏放不下）。
-     页名是这一层存在的理由，不能砍；代号掉到第二行。 */
+  /* 窄屏：页名仍保留大标题，只按视口收小；代号与角标退到下一层。 */
   @media (max-width: 640px) {
     .route-veil__read {
       padding: 0 20px;
@@ -2587,17 +2363,9 @@
       margin-right: -0.24em;
     }
     .route-veil__hud-title {
-      font-size: 18px;
+      font-size: 20px;
       letter-spacing: 0.08em;
       margin-right: -0.08em;
-    }
-
-    /* 巨号词在窄屏保持 vw 驱动（clamp 下限 56px），不用另调；
-       斜梁的左右出血收窄，免得贴到屏边。 */
-    .route-veil__beam {
-      right: -10px;
-      left: -10px;
-      width: calc(100% + 20px);
     }
     .route-veil__hud-code {
       font-size: 13px;
@@ -2628,7 +2396,7 @@
   /* 触屏：发光半径收一档。390px 宽的屏上 12px 的柔和光晕会糊成一片，
      8px 才看得出「是一条边在发光」而不是「屏幕上有一团黄」。 */
   @media (hover: none) {
-    .route-veil__slat::before {
+    .route-veil__wipe::before {
       box-shadow: 0 0 8px 0 var(--veil-accent-tint);
     }
   }
@@ -2636,69 +2404,57 @@
 
 /* ══ 开屏层的出场 ══════════════════════════════════════════════════
  * 开屏层的结构与它自己的样子写在 index.html 里（它必须在样式表之前就能画出来），
- * **只有出场这一段在这儿** —— 因为出场必须与换场是同一件事：五条斜切百叶板
- * 错峰滑出右侧，黄层殿后一个 --motion-route-wipe-lead。写在这里才读得到
+ * **只有出场这一段在这儿** —— 因为出场必须与换场面板是同一件事：一块宽出两侧的
+ * 斜切面板单向穿过屏幕，黄层殿后一个 --motion-route-wipe-lead。写在这里才读得到
  * 那几支令牌；两处各写一份的话，斜角与时长迟早对不上，而「启动的最后一下和一次
  * 切页不是同一个动作」这件事，看的人是能感觉出来的。
  *
- * 2026-11-23：单板改为百叶（与换场「百叶拼版」同一几何与错峰令牌）。
- * 节拍与换场同构：先一拍（--motion-dur-fast，读数退场），再让板条走。
- * 板条让开用换场的**入相位**那一段（--motion-dur-route-enter）：开屏层本来就是
- * "盖着"的状态，它只需要让开。错峰用 --motion-route-slat-step-out，
- * 每条板实际滑动 = enter − 4×step-out —— 末条板（--i:4）最晚收尾，
- * index.html 的控制器就听它的 transitionend。
+ * 节拍与换场同构：先一拍，再让面板走。换场那一拍是 --veil-latch（留给"旧页先自己
+ * 淡掉一点"），这里那一拍是读数退场。面板让开用的是换场的**入相位**那一段
+ * （--motion-dur-route-enter）：开屏层本来就是"盖着"的状态，它只需要让开。
  */
-.boot__slat,
+.boot__mat,
 .boot__under {
-  /* 静止时就带上斜角（换场板条也是常驻斜角），出场才是纯平移 ——
+  /* 静止时就带上斜角（换场面板也是常驻斜角），出场才是纯平移 ——
      斜角在出场过程中由 0 渐变到 4deg 的话，那条让开中的边会一边走一边转。
-     **两层必须同时带上**：只给板条的话，黄层的斜角是从 0 度渐变的，
+     **两层必须同时带上**：只给黑层的话，黄层的斜角是从 0 度渐变的，
      整段扫动里两条边都不平行 —— 那条黄边会变成一头宽一头窄的楔形（实测差 17px）。 */
   transform: translate3d(0, 0, 0) skewX(var(--motion-route-wipe-skew));
 }
 
 .boot[data-phase='exit'] {
-  /* 出场期间不再吃指针：板条还在扫开的时候，页面已经该能点了 ——
+  /* 出场期间不再吃指针：面板还在扫开的时候，页面已经该能点了 ——
      与换场层一样是"盖着但不当路"（那一层也一直 pointer-events: none）。 */
   pointer-events: none;
 }
 
-.boot[data-phase='exit'] .boot__hud,
-.boot[data-phase='exit'] .boot__plate {
+.boot[data-phase='exit'] .boot__hud {
   opacity: 0;
   transition: opacity var(--motion-dur-fast) var(--motion-ease-out);
 }
 
-.boot[data-phase='exit'] .boot__slat {
-  transition:
-    transform calc(var(--motion-dur-route-enter) - 4 * var(--motion-route-slat-step-out))
-      var(--motion-ease-out)
-      calc(var(--motion-dur-fast) + var(--i) * var(--motion-route-slat-step-out));
-  transform: translate3d(125vw, 0, 0) skewX(var(--motion-route-wipe-skew));
+.boot[data-phase='exit'] .boot__mat,
+.boot[data-phase='exit'] .boot__under {
+  transition: transform var(--motion-dur-route-enter) var(--motion-ease-out) var(--motion-dur-fast);
   will-change: transform;
 }
 
+.boot[data-phase='exit'] .boot__mat {
+  transform: translate3d(100%, 0, 0) skewX(var(--motion-route-wipe-skew));
+}
+
+/* 黄层比黑层少走一个 --motion-route-wipe-lead，于是它殿后：黑层让开的每一寸里，
+   最先露出来的都是那条黄边（与换场入相位、回执条同一条规矩：黄带先进后出）。 */
 .boot[data-phase='exit'] .boot__under {
-  transition: transform var(--motion-dur-route-enter) var(--motion-ease-out) var(--motion-dur-fast);
-  /* 黄层比板条少走一个 --motion-route-wipe-lead，于是它殿后：板条让开的每一寸里，
-     最先露出来的都是那条黄边（与换场入相位、回执条同一条规矩：黄带先进后出）。 */
   transform: translate3d(calc(100% - var(--motion-route-wipe-lead)), 0, 0)
     skewX(var(--motion-route-wipe-skew));
-  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* 减少动效下不做横扫：五条全屏板条斜着划过、外加一条黄带闪过，正好踩在前庭与闪阈
-     那两条上（与换场那一段同一个判断）。这里只留一次明暗 —— 就地淡掉。
-     板条撤掉之后底色由根元素自己顶上（平时根元素故意不画底色，见 index.html），
-     否则淡出的就是个透明层 —— 页面会先从板缝里漏出来，再被"淡"一次。 */
-  .boot__slat,
+  /* 减少动效下不做横扫：一块全屏面板斜着划过、外加一条黄带闪过，正好踩在前庭与闪阈
+     那两条上（与换场那一段同一个判断）。这里只留一次明暗 —— 就地淡掉，黄层整块不出现。 */
   .boot__under {
     display: none;
-  }
-
-  .boot {
-    background-color: var(--veil-mat);
   }
 
   .boot[data-phase='exit'] {
@@ -2709,7 +2465,7 @@
     transition: opacity var(--motion-dur-route-still) var(--motion-ease-out) !important;
   }
 
-  .boot[data-phase='exit'] .boot__slat,
+  .boot[data-phase='exit'] .boot__mat,
   .boot[data-phase='exit'] .boot__under {
     transform: none;
     transition: none;
@@ -2734,7 +2490,8 @@
   animation: decor-measure var(--motion-dur-decor) var(--motion-ease-out);
 }
 
-:root.decor-pulse .cut {
+:root.decor-pulse .cut,
+:root.decor-pulse .data-dump {
   animation: decor-nudge var(--motion-dur-decor) var(--motion-ease-out);
 }
 
@@ -2758,7 +2515,8 @@
   animation: decor-drift var(--motion-dur-decor) var(--motion-ease-out);
 }
 
-:root[data-veil-phase='out'] .cut {
+:root[data-veil-phase='out'] .cut,
+:root[data-veil-phase='out'] .data-dump {
   animation: decor-nudge var(--motion-dur-decor) var(--motion-ease-out);
 }
 
@@ -2850,6 +2608,28 @@
  * 字在这之后才浮出，才不会先在还没盖住的右半屏上亮起来（那是"图形压在内容上"）。
  * 30% 之后就一直是满不透明，正好接上停留那一段。位移只有 14px 且与面板同向：
  * 它是"贴上去的一张读数"，不是又一次横扫。 */
+/* 巨词只沿纵向归位，斜梁只沿横向展开；不用字距或裁剪动画制造额外重绘。 */
+@keyframes veil-word-in {
+  0%,
+  18% {
+    opacity: 0;
+    transform: translate3d(0, 0.12em, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes veil-beam-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @keyframes veil-read-in {
   0%,
   14% {
@@ -2863,116 +2643,33 @@
   }
 }
 
-/* 读数退场与板条同时开始。旧版在 14%（约 50ms）内直接消失，视觉上像被切掉；
- * 拉长到 42%，配合 ease-in-out 完成淡出，同时仍早于最后一片板条离场。 */
+/* 读数退场。与面板退场同时开始，14% 内退干净 —— 面板的尾边回到屏幕中线大约就在那一刻，
+ * 再晚就会留下一段"字浮在新页面上"。 */
+/* 读数"重新对准"（连点打断时用）。起点不是 0 而是 0.35：字本来就在那儿，
+ * 要换的只是目标与落位，所以它只淡一下、不上浮。 */
+@keyframes veil-read-resync {
+  from {
+    opacity: 0.35;
+    transform: translate3d(-6px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @keyframes veil-read-out {
   0% {
     opacity: 1;
     transform: translate3d(0, 0, 0);
   }
-  42%,
+  14%,
   100% {
     opacity: 0;
     transform: translate3d(14px, 0, 0);
   }
 }
 
-/* ── 百叶拼版换场的关键帧（2026-11-23）────────────────────────────── */
-
-/* 整版纹理压上来：淡入 + 1.5% 的「压版」缩放。 */
-@keyframes veil-plate-in {
-  from {
-    opacity: 0;
-    transform: scale(1.015);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-/* 纹理随 HUD 父层退出，不再另设 plate-out 动画。 */
-
-/* 巨号落版只有一个主动作：左侧遮罩揭示、字距收紧，轻微上浮后锁定。
-   动画本身在 gate 结束后才启动，因此不再需要为了等待合版而空出大半关键帧。 */
-@keyframes veil-word-in {
-  0%,
-  12% {
-    opacity: 0;
-    clip-path: inset(-12% 100% -12% 0);
-    letter-spacing: 0.18em;
-    transform: translate3d(0, 0.12em, 0);
-  }
-  32% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 1;
-    clip-path: inset(-12% 0 -12% 0);
-    letter-spacing: 0.04em;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-/* 斜梁从左扫开：transform-origin 已在样式里钉在左边。 */
-@keyframes veil-beam-in {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-/* 准星钉版：从 1.5 倍收紧到原位 —— 由外向内「钉」，不是淡出来。 */
-@keyframes veil-cross-in {
-  from {
-    opacity: 0;
-    transform: scale(1.5);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-/* 制版细线只表达「版面已就位」，不再承担扫掠。 */
-@keyframes veil-scanline-in {
-  0%,
-  30% {
-    opacity: 0;
-  }
-  80%,
-  100% {
-    opacity: 0.45;
-  }
-}
-
-/* 细线随 HUD 父层退出，不再另设 scanline-out 动画。 */
-
-/* 揭幕途中重入不使用 recover 关键帧：RouteVeil 从实际旧帧插值，文字先退后进。 */
-
-/* 重入场次从拼版位继续向右揭开。首轮场次仍走 CSS transition；这一轮使用 animation
- * 是为了避免恢复动画让底层过渡失去可观测的 start/end，两套时长仍读同一组令牌。 */
-@keyframes veil-slat-release {
-  from {
-    transform: translate3d(0, 0, 0) skewX(var(--motion-route-wipe-skew));
-  }
-  to {
-    transform: translate3d(125vw, 0, 0) skewX(var(--motion-route-wipe-skew));
-  }
-}
-
-@keyframes veil-under-release {
-  from {
-    transform: translate3d(var(--motion-route-wipe-lead), 0, 0)
-      skewX(var(--motion-route-wipe-skew));
-  }
-  to {
-    transform: translate3d(calc(100% - var(--motion-route-wipe-lead)), 0, 0)
-      skewX(var(--motion-route-wipe-skew));
-  }
-}
 
 /* 尊重系统的减少动效设置 —— 与旧前端的可访问性约定保持一致 */
 @media (prefers-reduced-motion: reduce) {
@@ -3045,16 +2742,13 @@
  */
 @media (prefers-reduced-motion: reduce) {
   /* 位移与扫掠类动作**整层撤掉**，不是变慢。
-     五条横扫全屏的暗板条同时踩两类风险：「大面积平移」（前庭触发器），
-     又是全屏亮度反转（闪阈）。对这类元素，减少动效的正确降级是让它不存在，
+     一块横扫全屏的暗面板同时踩两类风险：它是「大面积平移」（前庭触发器），
+     又是一次全屏亮度反转（闪阈）。对这类元素，减少动效的正确降级是让它不存在，
      而不是把同样的动作放慢 —— 放宽慢的一秒比没有过渡更难接受。
-     display:none 在这里安全：这些层本来就不该动，覆盖层里唯一需要保留的信息
-     （场记读数与巨号词）挂在 .route-veil__hud 上。 */
-  .route-veil__slat,
-  .route-veil__wipe-under,
-  .route-veil__plate,
-  .route-veil__cross,
-  .route-veil__scanline {
+     display:none 在这里安全：这些层本来就不该动，覆盖层里唯一需要保留的信息（读数）
+     挂在 .route-veil__hud 上。 */
+  .route-veil__wipe,
+  .route-veil__wipe-under {
     display: none !important;
   }
 
@@ -3067,49 +2761,21 @@
   }
 
   .route-veil[data-phase='out'] {
-    /* 不加 !important：WAAPI 的中断插值必须能覆盖普通 opacity 声明。 */
-    opacity: 1;
-  }
-
-  /* 同样只提供 1 的目标值；RouteVeil 用旧帧不透明度连续接回，禁止硬切全黑。 */
-  .route-veil[data-phase='out'][data-run='re'][data-re-from='in'] {
-    transition-property: none !important;
-    transition-duration: var(--motion-dur-route-still) !important;
-    transition-delay: 0ms !important;
-    transition-timing-function: var(--motion-ease-out) !important;
-    opacity: 1;
+    opacity: 1 !important;
   }
 
   .route-veil[data-phase='in'] {
-    opacity: 0;
-  }
-
-  /* 与重入板条 release 同理：静态 opacity 只给终点，WAAPI 提供连续动作和 finished。 */
-  .route-veil[data-phase='in'][data-run='re'] {
-    transition-property: none !important;
-    transition-duration: var(--motion-dur-route-still) !important;
-    transition-delay: 0ms !important;
-    transition-timing-function: var(--motion-ease-out) !important;
+    opacity: 0 !important;
   }
 
   /* 读数不参与扫掠：面板整层不出现，它只是跟着整层的明暗一起到位、一起退走。
-     这里必须显式关掉动画 —— 读数在减少动效下是这一层**唯一**的信息，不能连坐吃掉。
-     巨号词与斜梁同理（词就是目标页名本身）；斜梁是静态装饰，留下无碍，
-     但它的 scaleX(0) 初始态必须一并复位，否则词下面永远是空的。 */
-  .route-veil__hud,
+     这里必须显式关掉动画 —— 读数在减少动效下是这一层**唯一**的信息，不能连坐吃掉。 */
   .route-veil__read,
   .route-veil__corner,
   .route-veil__word,
   .route-veil__beam {
     animation: none !important;
     opacity: 1 !important;
-    transform: none !important;
-  }
-
-  /* 目标词仍保留值的变化，但减少动效下不做上下位移。 */
-  .veil-target-enter-from,
-  .veil-target-leave-to {
-    transform: none !important;
   }
 
   /* 内容层：位移去掉，时长换成一档慢的，并且**显式把 delay 归零** ——
@@ -3608,4 +3274,466 @@
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ══ 手机登录页：校园取件联 ═════════════════════════════════════
+ * 这一整套只在两步信息架构生效的 lg 以下启用。手机首屏使用独立的纵向构图：
+ * 品牌眉头 → 标题与出纸图 → 琥珀主操作 → 三步流程 → 学生自建说明。
+ * 不用圆角卡片或投影分层；分隔靠墨线、套准标记和留白。
+ *
+ * 留在无层级区域是为了让本地的触摸反馈与 Naive 控件覆写可靠生效；
+ * 媒体查询是桌面双栏的硬边界，不能把这些规则提到外面。 */
+@media (max-width: 1023px) {
+  .login-shell {
+    place-items: start center;
+    padding: max(12px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
+  }
+
+  .login-layout {
+    max-width: 560px;
+    align-items: start;
+    gap: 0;
+  }
+
+  .login-mobile-intro {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .login-mobile-masthead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 0 11px;
+    border-top: 2px solid var(--foreground);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .login-mobile-brand {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    gap: 11px;
+  }
+
+  .login-mobile-brand__mark {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    place-items: center;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+  }
+
+  .login-mobile-brand__name {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .login-mobile-brand__name strong {
+    font-family: var(--stack-heading);
+    font-size: 17px;
+    line-height: 22px;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+
+  .login-mobile-brand__name > span {
+    color: var(--text-tertiary);
+    font-family: var(--stack-mono);
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0.16em;
+  }
+
+  .login-mobile-edition {
+    flex: none;
+    padding-left: 12px;
+    border-left: 1px solid var(--border);
+    color: var(--text-tertiary);
+    font-family: var(--stack-mono);
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0.08em;
+    text-align: right;
+  }
+
+  .login-mobile-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(76px, 24vw, 108px);
+    align-items: center;
+    gap: 12px;
+    margin-top: 26px;
+  }
+
+  .login-mobile-hero__copy {
+    min-width: 0;
+  }
+
+  .login-mobile-kicker {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin: 0 0 12px;
+  }
+
+  .login-mobile-kicker > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 22px;
+    letter-spacing: 0.08em;
+  }
+
+  .login-mobile-kicker > span:first-child::before {
+    width: 18px;
+    height: 6px;
+    background: var(--primary);
+    content: '';
+    transform: skewX(-24deg);
+  }
+
+  .login-mobile-kicker > span:last-child {
+    color: var(--text-tertiary);
+    font-family: var(--stack-mono);
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+
+  .login-mobile-title {
+    margin: 0;
+    font-size: clamp(43px, 12.8vw, 58px);
+    font-weight: 800;
+    line-height: 0.98;
+    letter-spacing: -0.055em;
+    white-space: nowrap;
+  }
+
+  .login-mobile-title > span {
+    position: relative;
+  }
+
+  .login-mobile-title > span::after {
+    position: absolute;
+    right: 0.02em;
+    bottom: -9px;
+    width: 42%;
+    height: 6px;
+    background: var(--primary);
+    content: '';
+    transform: skewX(-24deg);
+  }
+
+  .login-mobile-printer {
+    width: 100%;
+    height: auto;
+    margin-top: 14px;
+    overflow: visible;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .login-mobile-summary {
+    max-width: 390px;
+    margin: 24px 0 0;
+    color: var(--text-secondary);
+    font-size: 16px;
+    line-height: 27px;
+  }
+
+  .login-mobile-greeting {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 10px 0 0;
+    color: var(--accent-text);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .login-mobile-greeting::before {
+    flex: none;
+    font-family: var(--stack-mono);
+    content: '//';
+  }
+
+  .login-mobile-cta {
+    position: relative;
+    display: flex;
+    width: 100%;
+    min-height: 60px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 24px;
+    padding: 0 23px;
+    color: var(--primary-foreground);
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-align: left;
+  }
+
+  /* 斜切只裁装饰底色：按钮自身保留完整命中面与外焦点环。 */
+  .login-mobile-cta::before {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background: var(--primary);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 15px) 100%, 0 100%);
+    content: '';
+    pointer-events: none;
+  }
+
+  .login-mobile-cta > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .login-mobile-cta:active {
+    transform: translateY(1px);
+  }
+
+  .login-mobile-cta-note {
+    margin: 10px 0 0;
+    color: var(--text-tertiary);
+    font-size: 13px;
+    line-height: 20px;
+    text-align: center;
+  }
+
+  .login-mobile-flow {
+    margin-top: 34px;
+  }
+
+  .login-mobile-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--foreground);
+  }
+
+  .login-mobile-section-head h2 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .login-mobile-section-head > span {
+    color: var(--text-tertiary);
+    font-family: var(--stack-mono);
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .login-mobile-flow ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .login-mobile-flow li {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .login-mobile-flow__code {
+    color: var(--accent-text);
+    font-family: var(--stack-mono);
+    font-size: 26px;
+    font-variant-numeric: tabular-nums;
+    line-height: 30px;
+  }
+
+  .login-mobile-flow__text {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  .login-mobile-flow__text strong {
+    font-size: 15px;
+    line-height: 22px;
+  }
+
+  .login-mobile-flow__text > span {
+    margin-top: 2px;
+    color: var(--text-tertiary);
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .login-mobile-student-note {
+    margin-top: 28px;
+    padding: 14px 0 14px 14px;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-left: 3px solid var(--secondary);
+  }
+
+  .login-mobile-student-note__label {
+    color: var(--secondary);
+    font-family: var(--stack-mono);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 16px;
+    letter-spacing: 0.12em;
+  }
+
+  .login-mobile-student-note p {
+    margin: 6px 0 0;
+    color: var(--text-tertiary);
+    font-size: 14px;
+    line-height: 23px;
+  }
+
+  .login-mobile-student-note strong {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--foreground);
+  }
+
+  .login-mobile-share {
+    display: flex;
+    width: 100%;
+    min-height: 48px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+    border-bottom: 1px solid var(--accent-tint-border);
+    color: var(--accent-text);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 20px;
+    text-align: left;
+  }
+
+  .login-mobile-colophon {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 20px;
+    color: var(--text-quaternary);
+    font-family: var(--stack-mono);
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+
+  .login-mobile-colophon .ticks {
+    min-width: 24px;
+    flex: 1;
+  }
+
+  /* 表单是取件联的「存根」：同一条墨线眉头与小琥珀题签，
+     但不再摆首屏的大图形，把注意力留给输入与校验。 */
+  .login-mobile-form {
+    max-width: 520px;
+    margin: 0 auto;
+  }
+
+  .login-form-header {
+    padding: 12px 0;
+    border-top: 2px solid var(--foreground);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .login-mobile-form .login-card,
+  .login-mobile-form .login-card__sheet {
+    clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+  }
+
+  .login-mobile-form .login-card__sheet {
+    transform: rotate(0.8deg) translate(5px, 7px);
+  }
+
+  .login-form-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .login-form-title::before {
+    width: 22px;
+    height: 7px;
+    flex: none;
+    background: var(--primary);
+    content: '';
+    transform: skewX(-24deg);
+  }
+
+  .login-mobile-form .n-tabs-tab {
+    min-height: 44px;
+  }
+
+  .login-form-recovery,
+  .login-qq-copy,
+  .login-mobile-copy,
+  .login-mobile-audit {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .login-form-recovery,
+  .login-mobile-copy,
+  .login-mobile-audit {
+    display: inline-flex;
+  }
+
+  .login-qq-copy {
+    display: inline-flex;
+    justify-content: center;
+  }
+
+  .login-mobile-copy {
+    padding: 0 2px;
+  }
+
+  .login-mobile-audit {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 379px) {
+  /* 320px 的状态栏只保留两项读数。刻度与光标本来就是 aria-hidden 装饰，
+     收起它们比压缩字号或让底栏横向溢出更合适。 */
+  .login-mobile-form .login-card__statusbar {
+    justify-content: space-between;
+  }
+
+  .login-mobile-form .login-card__statusbar .ticks,
+  .login-mobile-form .login-card__statusbar .caret {
+    display: none;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .login-shell {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+
+  .login-mobile-hero {
+    margin-top: 34px;
+  }
 }

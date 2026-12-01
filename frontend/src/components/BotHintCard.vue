@@ -27,7 +27,7 @@
  *  「点几次之后就不再自动出现」—— 把「永久别看」做成主按钮，
  *  等于替用户做了他没想过的决定；写清楚规则，让他自己点几次。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpToLine, Check, QrCode } from '@lucide/vue'
 import { NButton, NModal } from 'naive-ui'
@@ -35,7 +35,6 @@ import { ApiError } from '@/api/client'
 import { BOT_QR_URL, botHintApi } from '@/api/endpoints'
 import type { BotHint } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
-import { whenScreenLayersIdle } from '@/composables/route-veil'
 
 const props = withDefaults(
   defineProps<{
@@ -66,31 +65,14 @@ const dismissRule = ref('')
 /** 管理端催办变体：只有「超管 + 还没上传二维码」这一种情况会弹（onMounted 把关）。 */
 const uploadNag = computed(() => props.staff && hint.value !== null && !hint.value.has_qr)
 
-/** 出现之前先等开屏层与换场幕布让开。
- *
- *  弹窗的层级**本来就该**在幕布之上（引导要看得见），所以问题不能用 z-index 修：
- *  实测过它在开屏 19% LOADING 时就从黑幕里钻出来，登录后也会在幕布还盖着屏时弹出，
- *  既打断开屏的收尾，也让「换场 = 内容已经在」这条承诺当场破功。
- *  等两层都让开再出现，用户看到的就是「页面落定 → 才有多余的话要说」。 */
-let disposed = false
-onBeforeUnmount(() => { disposed = true })
-
-async function reveal(): Promise<void> {
-  await whenScreenLayersIdle()
-  if (disposed) return
-  visible.value = true
-}
-
 onMounted(async () => {
   // 未登录：只看这一屏会话关没关过（不碰服务端，也没有账号可记）
   if (props.guest) {
-    let hiddenThisSession = false
     try {
-      hiddenThisSession = sessionStorage.getItem(SESSION_KEY) === '1'
+      visible.value = sessionStorage.getItem(SESSION_KEY) !== '1'
     } catch {
-      hiddenThisSession = false   // 隐私模式下 sessionStorage 会抛，那就照常显示
+      visible.value = true        // 隐私模式下 sessionStorage 会抛，那就照常显示
     }
-    if (!hiddenThisSession) await reveal()
     return
   }
   try {
@@ -100,11 +82,11 @@ onMounted(async () => {
       // 管理端：普通管理员没有上传权限，弹了也只是拦路；超管只在缺码时催办。
       if (!auth.advancedAllowed || data.has_qr) return
       dismissRule.value = `上传二维码后不再出现 · 关闭 ${data.max_clicks} 次内还会提醒`
-      if (!data.closed) await reveal()
+      visible.value = !data.closed
       return
     }
     dismissRule.value = `关闭 ${data.max_clicks} 次后不再自动出现 · 可在「设置」里重新打开`
-    if (!data.closed) await reveal()
+    visible.value = !data.closed
   } catch (error) {
     //    拿不到就不显示。这是**引导**，不是功能：为它弹一个错误提示
     //    （「偏好没拉到」那种）只会让页面看起来像坏了，而用户什么都没做错。
@@ -197,82 +179,90 @@ function onShowChange(value: boolean): void {
       </div>
     </template>
 
-    <!-- 点满之后：先说清「去哪找」，再让用户点掉 -->
-    <div v-if="justClosed" class="flex flex-col items-start gap-3 py-2">
-      <p class="text-sm leading-6 font-semibold">引导已收进「设置 → QQ 机器人」</p>
-      <p class="text-sm leading-6 text-ink-3">
-        二维码与这段说明都在那一块，随时可以重新打开。
-      </p>
-      <NButton type="primary" class="!font-bold" @click="visible = false">知道了</NButton>
-    </div>
+    <Transition
+      mode="out-in"
+      enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      enter-from-class="opacity-0 translate-y-1"
+      leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      leave-to-class="opacity-0"
+    >
+      <!-- 点满之后：先说清「去哪找」，再让用户点掉 -->
+      <div v-if="justClosed" key="closed" class="flex flex-col items-start gap-3 py-2">
+        <p class="text-sm leading-6 font-semibold">引导已收进「设置 → QQ 机器人」</p>
+        <p class="text-sm leading-6 text-ink-3">
+          二维码与这段说明都在那一块，随时可以重新打开。
+        </p>
+        <NButton type="primary" class="!font-bold" @click="visible = false">知道了</NButton>
+      </div>
 
-    <div v-else class="flex flex-col items-center gap-4 py-1">
-      <!-- 二维码：无条件渲染那一张图，加载失败才落到占位框。
-           尺寸给到 176px（手机上约 44mm）—— 扫得动的最小值里取了个舒服的档，
-           右下角那张卡片上的 80px 在别人举着手机隔一张桌子时是真的扫不出来。 -->
-      <div
-        class="flex size-44 shrink-0 items-center justify-center border p-2"
-        style="border-color: var(--border); background-color: var(--paper)"
-      >
-        <img
-          v-if="qrOk"
-          :src="BOT_QR_URL"
-          alt="QQ 机器人二维码"
-          class="size-full object-contain"
-          @error="qrOk = false"
-        />
-        <span
-          v-else
-          class="flex flex-col items-center gap-2 px-3 text-center"
-          style="color: var(--text-tertiary)"
+      <div v-else key="guidance" class="flex flex-col items-center gap-4 py-1">
+        <!-- 二维码：无条件渲染那一张图，加载失败才落到占位框。
+             尺寸给到 176px（手机上约 44mm）—— 扫得动的最小值里取了个舒服的档，
+             右下角那张卡片上的 80px 在别人举着手机隔一张桌子时是真的扫不出来。 -->
+        <div
+          class="flex size-44 shrink-0 items-center justify-center border p-2"
+          style="border-color: var(--border); background-color: var(--paper)"
         >
-          <QrCode :size="40" aria-hidden="true" />
-          <span class="text-xs leading-5">管理员尚未上传机器人二维码</span>
-        </span>
-      </div>
+          <img
+            v-if="qrOk"
+            :src="BOT_QR_URL"
+            alt="QQ 机器人二维码"
+            class="size-full object-contain"
+            @error="qrOk = false"
+          />
+          <span
+            v-else
+            class="flex flex-col items-center gap-2 px-3 text-center"
+            style="color: var(--text-tertiary)"
+          >
+            <QrCode :size="40" aria-hidden="true" />
+            <span class="text-xs leading-5">管理员尚未上传机器人二维码</span>
+          </span>
+        </div>
 
-      <ul v-if="!uploadNag" class="flex w-full list-none flex-col gap-2 p-0 text-sm leading-6">
-        <li class="flex items-start gap-2">
-          <Check :size="15" class="mt-1 shrink-0" style="color: var(--secondary)" aria-hidden="true" />
-          <span>扫码加机器人好友后，直接在 QQ 里发文件下单</span>
-        </li>
-        <li class="flex items-start gap-2">
-          <Check :size="15" class="mt-1 shrink-0" style="color: var(--secondary)" aria-hidden="true" />
-          <span>选档位与份数即可，单号当场给出</span>
-        </li>
-        <li class="flex items-start gap-2">
-          <Check :size="15" class="mt-1 shrink-0" style="color: var(--secondary)" aria-hidden="true" />
-          <span>打印完成会在 QQ 里推送 · 凭单号取件</span>
-        </li>
-      </ul>
+        <ul v-if="!uploadNag" class="flex w-full list-none flex-col gap-2 p-0 text-sm leading-6">
+          <li class="flex items-start gap-2">
+            <Check :size="15" class="mt-1 shrink-0" style="color: var(--secondary)" aria-hidden="true" />
+            <span>扫码加机器人好友后，直接在 QQ 里发文件下单</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <Check :size="15" class="mt-1 shrink-0" style="color: var(--secondary)" aria-hidden="true" />
+            <span>选档位与份数即可，单号当场给出</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <Check :size="15" class="mt-1 shrink-0" style="color: var(--secondary)" aria-hidden="true" />
+            <span>打印完成会在 QQ 里推送 · 凭单号取件</span>
+          </li>
+        </ul>
 
-      <!-- 未登录：说清「这个码现在就能扫，但下单要先有账号」——
-           不说的话，陌生人扫完进到 QQ 里被服务端顶回来，只会以为机器人坏了。 -->
-      <p
-        v-if="guest"
-        class="w-full border-t pt-3 text-xs leading-5 text-ink-3"
-        style="border-color: var(--border)"
-      >
-        现在就可以扫码看看。真正下单需要先在网页端注册账号（QQ 号即账号凭证），
-        注册后回到 QQ 里发文件即可。
-      </p>
+        <!-- 未登录：说清「这个码现在就能扫，但下单要先有账号」——
+             不说的话，陌生人扫完进到 QQ 里被服务端顶回来，只会以为机器人坏了。 -->
+        <p
+          v-if="guest"
+          class="w-full border-t pt-3 text-xs leading-5 text-ink-3"
+          style="border-color: var(--border)"
+        >
+          现在就可以扫码看看。真正下单需要先在网页端注册账号（QQ 号即账号凭证），
+          注册后回到 QQ 里发文件即可。
+        </p>
 
-      <div class="flex w-full flex-wrap items-center justify-between gap-3 border-t pt-3"
-           style="border-color: var(--border)">
-        <span class="text-xs leading-5 text-ink-3">
-          {{ guest ? '本次会话关闭后不再弹出 · 换一次刷新还会看到' : dismissRule }}
-        </span>
-        <span v-if="uploadNag" class="flex items-center gap-2">
-          <NButton quaternary :loading="closing" @click="dismiss">知道了</NButton>
-          <NButton type="primary" class="!font-bold" @click="goUpload">
-            <template #icon><ArrowUpToLine :size="15" /></template>
-            去上传
+        <div class="flex w-full flex-wrap items-center justify-between gap-3 border-t pt-3"
+             style="border-color: var(--border)">
+          <span class="text-xs leading-5 text-ink-3">
+            {{ guest ? '本次会话关闭后不再弹出 · 换一次刷新还会看到' : dismissRule }}
+          </span>
+          <span v-if="uploadNag" class="flex items-center gap-2">
+            <NButton quaternary :loading="closing" @click="dismiss">知道了</NButton>
+            <NButton type="primary" class="!font-bold" @click="goUpload">
+              <template #icon><ArrowUpToLine :size="15" /></template>
+              去上传
+            </NButton>
+          </span>
+          <NButton v-else type="primary" class="!font-bold" :loading="closing" @click="dismiss">
+            知道了
           </NButton>
-        </span>
-        <NButton v-else type="primary" class="!font-bold" :loading="closing" @click="dismiss">
-          知道了
-        </NButton>
+        </div>
       </div>
-    </div>
+    </Transition>
   </NModal>
 </template>

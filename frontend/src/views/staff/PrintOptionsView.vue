@@ -782,18 +782,36 @@ onMounted(load)
         </span>
       </div>
 
-      <div v-if="loading" class="mt-4 space-y-2">
+      <Transition
+        mode="out-in"
+        enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+        enter-from-class="opacity-0"
+        leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+        leave-to-class="opacity-0"
+      >
+      <div v-if="loading" key="loading" class="mt-4 space-y-2">
         <NSkeleton height="52px" />
         <NSkeleton height="52px" />
       </div>
       <EmptyState
         v-else-if="printers.length === 0"
+        key="empty"
         class="mt-4"
         code="00"
         title="还没有配置打印机"
         hint="上面填好地址（可以先探测）→ 添加。一台都没配时，订单台不出现「下发打印」，照旧人工打印"
       />
-      <div v-else class="mt-4 space-y-2">
+      <TransitionGroup
+        v-else
+        key="populated"
+        tag="div"
+        class="mt-4 space-y-2"
+        enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+        enter-from-class="opacity-0 translate-x-1"
+        leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+        leave-to-class="opacity-0"
+        move-class="transition duration-[var(--motion-dur-base)] ease-out"
+      >
         <div
           v-for="printer in printers"
           :key="printer.id"
@@ -824,7 +842,8 @@ onMounted(load)
             #{{ printer.id }} · {{ printer.mode === 'ipp' ? `IPP ${printer.host}:${printer.port || 631}${printer.ipp_path}` : `RAW ${printer.host}:${printer.port || 9100}` }} · 添加人 {{ printer.author ?? '—' }}
           </p>
         </div>
-      </div>
+      </TransitionGroup>
+      </Transition>
     </section>
 
     <!-- 文档预览。管理端先看一眼自己传上去的是什么 —— 学生端看到的是同一份

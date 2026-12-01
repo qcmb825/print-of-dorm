@@ -156,74 +156,89 @@ onMounted(async () => {
     <div class="grid gap-4 lg:grid-cols-[minmax(260px,340px)_1fr]">
       <!-- 列表 -->
       <div class="panel overflow-hidden">
-        <div v-if="loading && !tickets.length" class="flex flex-col gap-2 p-3">
-          <NSkeleton v-for="index in 4" :key="index" height="58px" :sharp="false" />
-        </div>
-        <div v-else-if="ticketsError && !tickets.length" class="grid place-items-center gap-3 py-12">
-          <!-- 假空态比空白更糟：明明可能有工单，页面却说「尚未提交工单」。
-               明说没读到，并给重试（30 秒轮询也会自己补上）。 -->
-          <EmptyState
-            code="ERR / NO LOAD"
-            title="工单没读到"
-            hint="多半是网络没跟上"
-          >
-            <template #icon><Inbox :size="28" /></template>
-          </EmptyState>
-          <NButton size="small" @click="load()">重试</NButton>
-        </div>
-        <div v-else-if="!tickets.length" class="grid place-items-center py-12">
-          <EmptyState
-            code="00 / NO TICKET"
-            :title="staff ? '无工单' : '尚未提交工单'"
-            :hint="staff ? '学生提交后在此列示' : '打印相关问题 · 新建工单提交'"
-          >
-            <template #icon><Inbox :size="28" /></template>
-          </EmptyState>
-        </div>
-        <!-- 工单按 update_time 倒序：新工单从上方落下，有人回复的旧工单会移回顶部。
-             那段「让位 / 回到顶部」的位移由 move-class 负责 —— 30 秒轮询下这是唯一能看出
-             「哪条动过」的线索。 -->
-        <TransitionGroup
-          v-else
-          tag="ul"
-          class="flex max-h-[62vh] list-none flex-col overflow-y-auto p-0"
-          enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
-          enter-from-class="opacity-0 translate-x-1"
-          move-class="transition duration-[var(--motion-dur-base)] ease-out"
+        <Transition
+          mode="out-in"
+          enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          enter-from-class="opacity-0 translate-y-1"
+          leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          leave-to-class="opacity-0"
         >
-          <li v-for="ticket in tickets" :key="ticket.id">
-            <button
-              type="button"
-              class="w-full border-b px-3.5 py-3 text-left transition-colors"
-              :style="{
-                borderColor: 'var(--border)',
-                backgroundColor: selectedId === ticket.id ? 'var(--muted)' : 'transparent',
-              }"
-              :aria-current="selectedId === ticket.id ? 'true' : undefined"
-              @click="open(ticket)"
+          <div v-if="loading && !tickets.length" key="loading" class="flex flex-col gap-2 p-3">
+            <NSkeleton v-for="index in 4" :key="index" height="58px" :sharp="false" />
+          </div>
+          <div
+            v-else-if="ticketsError && !tickets.length"
+            key="error"
+            class="grid place-items-center gap-3 py-12"
+          >
+            <!-- 假空态比空白更糟：明明可能有工单，页面却说「尚未提交工单」。
+                 明说没读到，并给重试（30 秒轮询也会自己补上）。 -->
+            <EmptyState
+              code="ERR / NO LOAD"
+              title="工单没读到"
+              hint="多半是网络没跟上"
             >
-              <div class="flex items-start justify-between gap-2">
-                <span class="min-w-0 flex-1 truncate text-sm font-semibold">
-                  {{ ticket.subject }}
-                </span>
-                <NBadge v-if="ticket.unread" :value="ticket.unread" type="warning" />
-                <span
-                  v-else
-                  class="tech-label shrink-0 tech-label--cn text-xs"
-                  :style="{ color: ticket.status === 'open' ? 'var(--status-printing)' : 'var(--text-tertiary)' }"
-                >
-                  {{ TICKET_STATUS_LABEL[ticket.status] }}
-                </span>
-              </div>
-              <p class="mt-1 line-clamp-2 text-xs text-ink-3">{{ ticket.last_body }}</p>
-              <p class="tech-label mt-1.5 text-ink-3 tech-label--cn text-xs">
-                工单 {{ ticket.id }}
-                <template v-if="staff && ticket.owner_nickname"> · {{ ticket.owner_nickname }}</template>
-                · {{ shortTime(ticket.update_time) }} · {{ ticket.msg_count }} 条
-              </p>
-            </button>
-          </li>
-        </TransitionGroup>
+              <template #icon><Inbox :size="28" /></template>
+            </EmptyState>
+            <NButton size="small" @click="load()">重试</NButton>
+          </div>
+          <div v-else-if="!tickets.length" key="empty" class="grid place-items-center py-12">
+            <EmptyState
+              code="00 / NO TICKET"
+              :title="staff ? '无工单' : '尚未提交工单'"
+              :hint="staff ? '学生提交后在此列示' : '打印相关问题 · 新建工单提交'"
+            >
+              <template #icon><Inbox :size="28" /></template>
+            </EmptyState>
+          </div>
+          <!-- 工单按 update_time 倒序：新工单从上方落下，有人回复的旧工单会移回顶部。
+               那段「让位 / 回到顶部」的位移由 move-class 负责 —— 30 秒轮询下这是唯一能看出
+               「哪条动过」的线索。 -->
+          <TransitionGroup
+            v-else
+            key="populated"
+            tag="ul"
+            class="flex max-h-[62vh] list-none flex-col overflow-y-auto p-0"
+            enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+            enter-from-class="opacity-0 translate-x-1"
+            leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+            leave-to-class="opacity-0"
+            move-class="transition duration-[var(--motion-dur-base)] ease-out"
+          >
+            <li v-for="ticket in tickets" :key="ticket.id">
+              <button
+                type="button"
+                class="w-full border-b px-3.5 py-3 text-left transition-colors"
+                :style="{
+                  borderColor: 'var(--border)',
+                  backgroundColor: selectedId === ticket.id ? 'var(--muted)' : 'transparent',
+                }"
+                :aria-current="selectedId === ticket.id ? 'true' : undefined"
+                @click="open(ticket)"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <span class="min-w-0 flex-1 truncate text-sm font-semibold">
+                    {{ ticket.subject }}
+                  </span>
+                  <NBadge v-if="ticket.unread" :value="ticket.unread" type="warning" />
+                  <span
+                    v-else
+                    class="tech-label shrink-0 tech-label--cn text-xs"
+                    :style="{ color: ticket.status === 'open' ? 'var(--status-printing)' : 'var(--text-tertiary)' }"
+                  >
+                    {{ TICKET_STATUS_LABEL[ticket.status] }}
+                  </span>
+                </div>
+                <p class="mt-1 line-clamp-2 text-xs text-ink-3">{{ ticket.last_body }}</p>
+                <p class="tech-label mt-1.5 text-ink-3 tech-label--cn text-xs">
+                  工单 {{ ticket.id }}
+                  <template v-if="staff && ticket.owner_nickname"> · {{ ticket.owner_nickname }}</template>
+                  · {{ shortTime(ticket.update_time) }} · {{ ticket.msg_count }} 条
+                </p>
+              </button>
+            </li>
+          </TransitionGroup>
+        </Transition>
       </div>
 
       <!-- 详情：宽屏常驻 -->
@@ -231,26 +246,13 @@ onMounted(async () => {
       <div
         class="panel hidden min-h-[420px] overflow-hidden lg:block lg:border-l lg:border-[var(--border)] lg:pl-4"
       >
-        <TicketDetail
-          v-if="selected"
-          :key="selected.id"
-          :ticket-id="selected.id"
-          :staff="staff"
-          :current-user-id="currentUserId"
-          @changed="load(true)"
-        />
-        <div v-else class="grid h-full place-items-center py-16">
-          <EmptyState code="00 / NO TICKET" title="从左侧选择工单" hint="窄屏以抽屉打开">
-            <template #icon><MessageSquarePlus :size="28" /></template>
-          </EmptyState>
-        </div>
-      </div>
-    </div>
-
-    <!-- 窄屏详情抽屉 -->
-    <NDrawer v-model:show="drawerOpen" :width="'min(92vw, 440px)'" placement="right">
-      <NDrawerContent :native-scrollbar="false" body-content-style="padding: 0">
-        <div class="h-[82vh]">
+        <Transition
+          mode="out-in"
+          enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          enter-from-class="opacity-0 translate-y-1"
+          leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          leave-to-class="opacity-0"
+        >
           <TicketDetail
             v-if="selected"
             :key="selected.id"
@@ -259,6 +261,35 @@ onMounted(async () => {
             :current-user-id="currentUserId"
             @changed="load(true)"
           />
+          <div v-else key="empty" class="grid h-full place-items-center py-16">
+            <EmptyState code="00 / NO TICKET" title="从左侧选择工单" hint="窄屏以抽屉打开">
+              <template #icon><MessageSquarePlus :size="28" /></template>
+            </EmptyState>
+          </div>
+        </Transition>
+      </div>
+    </div>
+
+    <!-- 窄屏详情抽屉 -->
+    <NDrawer v-model:show="drawerOpen" :width="'min(92vw, 440px)'" placement="right">
+      <NDrawerContent :native-scrollbar="false" body-content-style="padding: 0">
+        <div class="h-[82vh]">
+          <Transition
+            mode="out-in"
+            enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+            enter-from-class="opacity-0 translate-y-1"
+            leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+            leave-to-class="opacity-0"
+          >
+            <TicketDetail
+              v-if="selected"
+              :key="selected.id"
+              :ticket-id="selected.id"
+              :staff="staff"
+              :current-user-id="currentUserId"
+              @changed="load(true)"
+            />
+          </Transition>
         </div>
       </NDrawerContent>
     </NDrawer>

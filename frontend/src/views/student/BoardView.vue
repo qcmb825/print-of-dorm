@@ -197,6 +197,14 @@ onMounted(load)
           </div>
         </div>
 
+        <Transition
+          mode="out-in"
+          enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          enter-from-class="opacity-0 translate-y-1"
+          leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          leave-to-class="opacity-0"
+        >
+          <div :key="tab">
         <ul v-if="topRows.length" class="mt-3 flex list-none flex-col gap-1 p-0">
           <li
             v-for="entry in topRows"
@@ -222,7 +230,13 @@ onMounted(load)
               <!-- 尺条：填充与轨道各画一层同相位的刻度，所以看到的是"同一把尺子
                    被填满了多少"。纯色彩条只会让人读成"某个比例"，带刻度才读得出"多少单"。 -->
               <div class="ruler mt-1 w-full">
-                <div class="ruler__fill" :style="{ width: barWidth(entry.count) }" />
+                <div
+                  class="ruler__fill"
+                  :style="{
+                    width: barWidth(entry.count),
+                    transition: 'width var(--motion-dur-base) var(--motion-ease-out)',
+                  }"
+                />
               </div>
             </div>
             <span class="tnum font-heading shrink-0 text-sm font-bold">{{ entry.count }} 单</span>
@@ -242,6 +256,8 @@ onMounted(load)
             <span class="ticks mx-auto mt-3.5 block w-28" aria-hidden="true" />
           </div>
         </div>
+          </div>
+        </Transition>
 
         <p
           v-if="myLine"

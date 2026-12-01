@@ -4,7 +4,7 @@ import { Printer } from '@lucide/vue'
 </script>
 
 <template>
-  <RouterLink to="/" class="flex items-center gap-2.5 no-underline" style="color: inherit">
+  <RouterLink to="/" class="flex shrink-0 items-center gap-2.5 no-underline" style="color: inherit">
     <span
       class="grid size-9 shrink-0 place-items-center border"
       style="
@@ -16,7 +16,7 @@ import { Printer } from '@lucide/vue'
     >
       <Printer :size="18" />
     </span>
-    <span class="flex flex-col leading-none">
+    <span class="flex flex-col leading-none whitespace-nowrap">
       <span class="font-heading text-base font-bold tracking-tight">猫娘打印服务</span>
       <span class="tech-label mt-0.5 text-ink-3 text-2xs">Neko Print</span>
     </span>

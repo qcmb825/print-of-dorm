@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 登录 / 注册。同一个页面用标签切换，登录成功按角色分流。 */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { ArrowRight, CircleAlert, CircleCheck, Loader2, MessageCircle, Printer } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, CircleAlert, CircleCheck, Loader2, MessageCircle, Printer } from '@lucide/vue'
 import {
   NButton,
   NForm,
@@ -52,6 +52,23 @@ const message = useMessage()
 const { tripped: breakerTripped, trip: tripBreaker } = useBreakerTrip()
 /** 登录卡本体：跳闸的边框闪要打在它身上（见 useBreakerTrip 的 host 参数）。 */
 const loginCard = ref<HTMLElement | null>(null)
+
+/** 手机先把左侧服务海报完整展示出来，再主动进入凭据表单；lg 以上由响应式类保持双栏。 */
+const mobileIntro = ref(true)
+const introHeading = ref<HTMLElement | null>(null)
+const formHeading = ref<HTMLElement | null>(null)
+
+async function showMobileForm(): Promise<void> {
+  mobileIntro.value = false
+  await nextTick()
+  formHeading.value?.focus({ preventScroll: true })
+}
+
+async function showMobileIntro(): Promise<void> {
+  mobileIntro.value = true
+  await nextTick()
+  introHeading.value?.focus({ preventScroll: true })
+}
 
 /** 开机自检：登录成功后、跳转前演一场。
  *
@@ -199,9 +216,9 @@ const greeting = GREETINGS[Math.floor(Math.random() * GREETINGS.length)]
 /** 品牌区那三条流程说明。编号写死在这里而不是从路由取：它们描述的是**服务流程**，
  *  不是页面 —— 与导航栏那几项没有一一对应关系，混用会让以后改导航的人莫名背锅。 */
 const flowRows = [
-  { code: '01', label: '在线提交' },
-  { code: '02', label: '进度查询' },
-  { code: '03', label: '凭单号取件' },
+  { code: '01', label: '在线提交', detail: '上传需要打印的文件' },
+  { code: '02', label: '进度查询', detail: '查看接单与打印进度' },
+  { code: '03', label: '凭单号取件', detail: '印好后按单号取件' },
 ]
 
 /** 认证告示上的三行范围读数。三行都对应真实存在的东西：运维者是计院学生
@@ -476,22 +493,136 @@ onMounted(async () => {
        （.route-stage）高度是 auto，百分比解析不出结果 —— 实测外壳只有 673px 高、
        内容贴在顶上，下面留一大片空。dvh 直接对视口取高度，不依赖父链，
        且移动端地址栏收放时不会像 vh 那样跳（换场覆盖层用的是同一个单位）。 -->
-  <div class="login-shell relative grid min-h-dvh place-items-center overflow-hidden px-4 py-8 sm:px-6">
+  <div class="login-shell relative grid min-h-dvh place-items-center overflow-hidden px-4 py-5 sm:px-6 sm:py-8">
     <!-- 两块内容板也各是一层：左栏（品牌）8px、右栏（终端面板）10px。
          它们比图纸的纸（3）与画（5）更近，所以指针一动，纸上的图会"从板子下面滑过"。 -->
-    <div class="relative z-10 grid w-full max-w-[960px] items-center gap-10 lg:grid-cols-[1fr_440px] lg:gap-16">
-      <!-- 宽屏保留一块品牌区：登录不是普通表单，先让用户确认自己到了对的服务。
-           这一版把它做成**核验告示**（实验/临床设备那套语汇）：一枚目镜（同心环 +
+    <div class="login-layout relative z-10 grid w-full max-w-[960px] grid-cols-[minmax(0,1fr)] items-center gap-10 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-16">
+      <!-- 桌面左栏保持原来的**核验告示**（实验/临床设备那套语汇）：一枚目镜（同心环 +
            准星 + 六边形）、一行密级铭牌、三条读数列、底部斜切色带与刻度尺。
            与右侧"凭据核验"面板是同一件事的两半：左边说明这是哪里、能拿到什么，
-           右边才是那道闸门。
+           右边才是那道闸门。手机使用上方独立的取件联构图。
 
            配色上这里刻意让**青色当主角**（--secondary），黄色留给"动作"（登录按钮）。
            这是全站唯一一处这样分工的地方，理由写在面板顶部：认证这件事本身是
            "仪器在读数"，不是"按钮在喊"；而一旦进入业务区，动作仍然只有一种颜色。 -->
-      <section class="hidden lg:block" data-parallax style="--depth: 8px">
+      <!-- 手机首屏是一张独立的「校园取件联」，不是桌面核验告示的缩略版。
+           品牌 / 主标题 / 主按钮先构成第一视觉三角，三步流程与学生自建说明沿纸面向下展开；
+           桌面仍使用下面原来的双栏，二者只共享事实文案与切换动作。 -->
+      <section
+        v-if="mobileIntro"
+        class="login-mobile-intro login-mobile-enter lg:hidden"
+        aria-labelledby="mobile-login-title"
+      >
+        <header class="login-mobile-masthead">
+          <span class="login-mobile-brand">
+            <span class="login-mobile-brand__mark" aria-hidden="true">
+              <Printer :size="23" :stroke-width="1.7" />
+            </span>
+            <span class="login-mobile-brand__name">
+              <strong>猫娘打印服务</strong>
+              <span>NEKO PRINT</span>
+            </span>
+          </span>
+          <span class="login-mobile-edition" aria-hidden="true">SERVICE<br />NO. 00</span>
+        </header>
+
+        <div class="login-mobile-hero">
+          <div class="login-mobile-hero__copy">
+            <p class="login-mobile-kicker">
+              <span>校园代打印</span>
+              <span aria-hidden="true">CAMPUS PRINT / 00</span>
+            </p>
+            <h1 id="mobile-login-title" ref="introHeading" tabindex="-1" class="login-mobile-title">
+              资料发来<br /><span>下课取走</span>
+            </h1>
+          </div>
+
+          <!-- 静态印刷机线稿：琥珀只落在出纸，青色只做套准标记。
+               图形占自己的网格列，不压标题，也不拦截触摸。 -->
+          <svg
+            class="login-mobile-printer"
+            viewBox="0 0 112 140"
+            fill="none"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <g stroke="var(--foreground)" stroke-width="1.5" vector-effect="non-scaling-stroke">
+              <path d="M30 9h52v45H30z" />
+              <path d="M38 20h36M38 28h27M38 36h32" opacity="0.42" />
+              <path d="M13 50h86v58H13z" fill="var(--surface-overlay)" />
+              <path d="M13 66h86M25 83h62v45H25z" />
+              <path d="M25 83l8-9h46l8 9" />
+            </g>
+            <path d="M31 90h50v32H31z" fill="var(--primary)" />
+            <g stroke="var(--foreground)" stroke-width="1.2" vector-effect="non-scaling-stroke">
+              <path d="M39 99h34M39 106h25" />
+            </g>
+            <circle cx="85" cy="59" r="3" fill="var(--secondary)" />
+            <g stroke="var(--secondary)" stroke-width="1.5" vector-effect="non-scaling-stroke">
+              <path d="M5 42V29h13M99 29h8v13M5 116v13h13M99 129h8v-13" />
+            </g>
+            <path d="M45 115h22" stroke="var(--foreground)" stroke-width="2" />
+          </svg>
+        </div>
+
+        <p class="login-mobile-summary">
+          上传文件，在线查看进度；印好后凭单号取件。<br />让打印这件事，少占一点课余时间。
+        </p>
+        <p class="login-mobile-greeting">{{ greeting[0] }}{{ greeting[1] }}</p>
+
+        <button type="button" class="login-mobile-cta" @click="showMobileForm">
+          <span>登录 / 注册</span>
+          <ArrowRight :size="23" :stroke-width="1.8" aria-hidden="true" />
+        </button>
+        <p class="login-mobile-cta-note">已有账号直接登录 · 新同学注册后即可下单</p>
+
+        <section class="login-mobile-flow" aria-labelledby="mobile-flow-title">
+          <div class="login-mobile-section-head">
+            <h2 id="mobile-flow-title">三步拿到印件</h2>
+            <span aria-hidden="true">PROCESS / 01—03</span>
+          </div>
+          <ol>
+            <li v-for="item in flowRows" :key="item.code">
+              <span class="login-mobile-flow__code">{{ item.code }}</span>
+              <span class="login-mobile-flow__text">
+                <strong>{{ item.label }}</strong>
+                <span>{{ item.detail }}</span>
+              </span>
+            </li>
+          </ol>
+        </section>
+
+        <aside class="login-mobile-student-note">
+          <span class="login-mobile-student-note__label">STUDENT RUN</span>
+          <p>
+            <strong>学生自行搭建，非学校官方。</strong>
+            合工大计院学生利用课余时间搭建与运维。
+          </p>
+        </aside>
+
+        <button
+          type="button"
+          class="login-mobile-share"
+          aria-live="polite"
+          @click="copySiteLink"
+        >
+          <span>{{ copiedLink ? '链接已复制，可以发给同学了' : '觉得好用？复制链接告诉身边的同学' }}</span>
+          <ArrowRight :size="16" aria-hidden="true" />
+        </button>
+
+        <footer class="login-mobile-colophon" aria-hidden="true">
+          <span class="ticks" />
+          <span>NEKO PRINT / HFUT-CS</span>
+        </footer>
+      </section>
+
+      <section
+        class="hidden lg:block"
+        data-parallax
+        style="--depth: 8px"
+      >
         <div
-          class="flex items-center justify-between gap-4 border-b pb-1.5"
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b pb-1.5"
           style="border-color: var(--border)"
         >
           <span class="readout">NEKO PRINT // 校园代打印服务站</span>
@@ -511,7 +642,7 @@ onMounted(async () => {
           <div class="relative inline-flex max-w-full items-center">
             <span class="title-beam" aria-hidden="true" />
             <p
-              class="relative z-10 max-w-md font-heading text-4xl leading-[1.1] font-bold tracking-[-0.04em] sm:text-5xl"
+              class="relative z-10 max-w-md font-heading text-3xl leading-[1.1] font-bold tracking-[-0.04em] sm:text-4xl lg:text-5xl"
             >
               {{ greeting[0] }}<span style="color: var(--accent-text)">{{ greeting[1] }}</span>
             </p>
@@ -525,7 +656,7 @@ onMounted(async () => {
              也不该让人误以为是官方服务。淡黄底 + 竖标与站内其它「要你知道一件事」
              的提示同一语法；最后一行是唯一的「请求」：帮忙宣传。 -->
         <div
-          class="mt-5 flex max-w-md items-center gap-3 border px-4 py-2.5"
+          class="mt-4 flex max-w-md items-center gap-3 border px-4 py-2.5 sm:mt-5"
           style="border-color: var(--accent-tint-border); background: var(--accent-tint-soft)"
         >
           <span class="h-11 w-[2px] shrink-0" style="background: var(--accent)" aria-hidden="true" />
@@ -556,7 +687,7 @@ onMounted(async () => {
         <!-- 三条流程说明用**字段行**排（等宽标签 + 点线引导），而不是三个格子：
              它是"这份服务的规格表"，不是三块卖点卡片 —— 页面里的信息越像记录，
              越不像广告。 -->
-        <div class="mt-5 grid max-w-md gap-2.5">
+        <div class="mt-4 grid max-w-md sm:mt-5 gap-2.5">
           <span v-for="item in flowRows" :key="item.code" class="field">
             <span class="field__k">{{ item.code }}</span>
             <span class="field__lead" />
@@ -568,7 +699,7 @@ onMounted(async () => {
              本页只开放普通用户权限（页面底部也写着同一件事），这里是同一信息的
              机读版本。**刻意不写"机密/绝密"分级**：这个系统没有分级制度，
              编一个出来是扮演，不是设计；学它的版式就够了，密级那一栏留空。 -->
-        <div class="mt-5 grid max-w-md gap-2.5 border-t pt-3.5" style="border-color: var(--border)">
+        <div class="mt-4 grid max-w-md sm:mt-5 gap-2.5 border-t pt-3.5" style="border-color: var(--border)">
           <span v-for="row in scopeRows" :key="row.key" class="field">
             <span class="field__k">{{ row.key }}</span>
             <span class="field__lead" />
@@ -577,7 +708,7 @@ onMounted(async () => {
         </div>
 
         <!-- 收尾：斜切色带 + 刻度尺 + 大号读数。告示底部那一排印刷标记。 -->
-        <div class="mt-6 flex items-end gap-5" aria-hidden="true">
+        <div class="mt-4 flex items-end gap-5 sm:mt-6" aria-hidden="true">
           <span class="decor-band h-10 w-36 shrink-0" />
           <span class="ticks mb-1 flex-1" />
         </div>
@@ -586,8 +717,11 @@ onMounted(async () => {
         <p class="readout-lg mt-3">NEKO PRINT SERVICE / HFUT</p>
       </section>
 
-      <div class="w-full">
-      <div class="mb-5 flex items-center justify-between">
+      <div
+        class="login-mobile-form w-full"
+        :class="mobileIntro ? 'hidden lg:block' : 'block login-mobile-enter'"
+      >
+      <div class="login-form-header mb-5 flex items-center justify-between gap-3">
         <span class="flex items-center gap-2.5">
           <span
             class="grid size-9 place-items-center border"
@@ -605,6 +739,14 @@ onMounted(async () => {
             <span class="tech-label mt-0.5 text-ink-3 text-2xs">Neko Print</span>
           </span>
         </span>
+        <button
+          type="button"
+          class="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-2 text-xs font-bold text-ink-3 underline decoration-dotted underline-offset-4 hover:text-ink-2 lg:hidden"
+          @click="showMobileIntro"
+        >
+          <ArrowLeft :size="14" />
+          服务介绍
+        </button>
       </div>
 
       <!-- 表单面板做成一块**凭据核验终端**：顶部铭牌行（编号 + 服务状态）、
@@ -615,7 +757,7 @@ onMounted(async () => {
            配色分工（全站唯一一处）：这里让青色主导（仪器/核验语汇），
            黄色只留给**动作**（登录按钮、强调数）。进到业务区仍然只有一种强调色，
            所以这条分工不会渗出去。 -->
-      <div class="relative" data-parallax style="--depth: 10px">
+      <div class="relative min-w-0" data-parallax style="--depth: 10px">
         <!-- 琥珀衬板：卡的「另一版」，旋转 1.8° 错开（叠印感）。纯装饰。 -->
         <span class="login-card__sheet" aria-hidden="true" />
         <div
@@ -658,7 +800,7 @@ onMounted(async () => {
         </div>
 
         <div class="p-5 sm:p-6">
-        <h1 class="font-heading text-2xl leading-tight font-bold">
+        <h1 ref="formHeading" tabindex="-1" class="login-form-title font-heading text-2xl leading-tight font-bold">
           {{ tab === 'login' ? '登录账号' : '注册账号' }}
         </h1>
         <p class="mt-1.5 mb-5 text-sm text-ink-3">
@@ -706,7 +848,7 @@ onMounted(async () => {
               <div class="-mt-2 mb-2 flex justify-end">
                 <button
                   type="button"
-                  class="text-xs text-ink-3 underline decoration-dotted underline-offset-2 hover:text-ink-2"
+                  class="login-form-recovery text-xs text-ink-3 underline decoration-dotted underline-offset-2 hover:text-ink-2"
                   @click="forgotOpen = true"
                 >
                   忘记密码？
@@ -867,7 +1009,7 @@ onMounted(async () => {
                 </div>
                 <button
                   type="button"
-                  class="tnum shrink-0 border px-2 py-1 text-xs font-bold transition-colors duration-[var(--motion-dur-fast)]"
+                  class="login-qq-copy tnum shrink-0 border px-2 py-1 text-xs font-bold transition-colors duration-[var(--motion-dur-fast)]"
                   :style="copiedQq
                     ? 'color: var(--secondary-foreground); background: var(--secondary); border-color: var(--secondary)'
                     : 'color: var(--accent-foreground); background: var(--accent); border-color: var(--accent)'"
@@ -887,7 +1029,7 @@ onMounted(async () => {
         <!-- 面板底行：一只会话灯 + 同步时钟 + 页码范围读数。
              登录页没有页面头部，这一行就是"这块屏在跑"的唯一证据。 -->
         <div
-          class="flex items-center gap-3 border-t px-5 py-2"
+          class="login-card__statusbar flex items-center gap-3 border-t px-5 py-2"
           style="border-color: var(--border)"
           aria-hidden="true"
         >
@@ -911,7 +1053,7 @@ onMounted(async () => {
         合工大计院学生自行搭建的代打印服务站 · 觉得好用，欢迎帮忙宣传
         <button
           type="button"
-          class="underline decoration-dotted underline-offset-2 hover:text-ink-2 lg:hidden"
+          class="login-mobile-copy underline decoration-dotted underline-offset-2 hover:text-ink-2 lg:hidden"
           aria-live="polite"
           @click="copySiteLink"
         >
@@ -926,7 +1068,7 @@ onMounted(async () => {
       <p class="relative z-10 mt-2 text-center text-xs text-ink-3">
         <button
           type="button"
-          class="underline decoration-dotted underline-offset-2 hover:text-ink-2"
+          class="login-mobile-audit underline decoration-dotted underline-offset-2 hover:text-ink-2"
           @click="auditOpen = true"
         >
           名单外学号 · 申请人工审核 →

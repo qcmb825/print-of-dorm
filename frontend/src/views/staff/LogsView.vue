@@ -121,12 +121,27 @@ const statusOptions = computed(() =>
 
 /** 按天趋势画成一排小竖条：不引 ECharts —— 这一页只有一个单序列，
  *  为它加载 200KB 的图表库不值（看板页那边是另一回事，它图表多）。
- *  高度按最大值归一，最少留 2px，否则「有 1 条」和「一条没有」看起来一样。 */
+ *  高度按最大值归一；非零柱用真正的像素下限，极端比例下也不能看不见。 */
 const trend = computed(() => {
   const days = stats.value?.by_day ?? []
   const max = Math.max(1, ...days.map((d) => d.count))
   return days.map((d) => ({ ...d, percent: Math.round((d.count / max) * 100) }))
 })
+const trendMax = computed(() => Math.max(1, ...(stats.value?.by_day ?? []).map((d) => d.count)))
+const showTrendCounts = computed(() => trend.value.length <= 12)
+const trendGridStyle = computed(() => ({
+  // 少数据也占据各自等分槽位，但柱子本身不随槽位无限变宽。
+  gridTemplateColumns: `repeat(${Math.max(1, trend.value.length)}, minmax(0, 1fr))`,
+  // 日期很多时只让图表内部横滚，不能把整个页面撑宽。
+  minWidth: `${Math.max(0, trend.value.length * 20 - 3)}px`,
+}))
+function showTrendDate(index: number): boolean {
+  const count = trend.value.length
+  if (count <= 7 || index === 0 || index === count - 1) return true
+  // 六个标签已经能交代时间范围；首尾在上面强制保留。
+  const step = Math.ceil((count - 1) / 5)
+  return index % step === 0
+}
 
 const statusFlow = computed(() => (stats.value?.by_status ?? []).filter((s) => s.count > 0))
 
@@ -330,20 +345,54 @@ onMounted(() => {
               {{ trend.length }} 天有记录 · 最多显示最近 60 天
             </span>
           </div>
-          <!-- 柱宽必须封顶（max-w-*）：只筛出一天时，flex-1 会让那唯一一根柱子
-               撑满整行、看着像一块色块而不是图表（真截图里就是这么崩的）。 -->
-          <div v-if="trend.length" class="flex h-16 items-end gap-[3px]">
+          <!-- 计数、柱子和日期共用同一组列，任何宽度下都不会各排各的。
+               柱宽封顶，避免只筛出一天时唯一一根柱子撑成整行色块。 -->
+          <div v-if="trend.length" class="mt-2 flex gap-2">
             <div
-              v-for="day in trend"
-              :key="day.date"
-              class="w-full max-w-[22px] shrink"
-              :style="{
-                height: `${Math.max(2, day.percent)}%`,
-                backgroundColor: 'var(--primary)',
-                opacity: 0.75,
-              }"
-              :title="`${day.date}：${day.count} 条`"
-            />
+              class="flex h-16 shrink-0 flex-col justify-between text-right text-[10px] leading-none text-ink-3 tnum"
+              :class="showTrendCounts ? 'mt-4' : ''"
+              aria-hidden="true"
+            >
+              <span>{{ trendMax }}</span>
+              <span>0</span>
+            </div>
+            <div class="min-w-0 flex-1 overflow-x-auto pb-1">
+              <div v-if="showTrendCounts" class="grid h-4 gap-[3px]" :style="trendGridStyle">
+                <span
+                  v-for="day in trend"
+                  :key="day.date"
+                  class="text-center text-[10px] leading-none text-ink-3 tnum"
+                >{{ day.count }}</span>
+              </div>
+              <div class="grid h-16 items-end gap-[3px] border-b" :style="trendGridStyle">
+                <div
+                  v-for="day in trend"
+                  :key="day.date"
+                  class="flex h-full min-w-0 items-end"
+                >
+                  <div
+                    class="mx-auto w-full max-w-[22px]"
+                    role="img"
+                    :aria-label="`${day.date}：${day.count} 条`"
+                    :style="{
+                      height: `max(2px, ${day.percent}%)`,
+                      backgroundColor: 'var(--primary)',
+                      opacity: 0.75,
+                    }"
+                    :title="`${day.date}：${day.count} 条`"
+                  />
+                </div>
+              </div>
+              <div class="mt-1 grid h-4 gap-[3px] text-[10px] leading-none text-ink-3 tnum" :style="trendGridStyle">
+                <span
+                  v-for="(day, index) in trend"
+                  :key="day.date"
+                  class="text-center whitespace-nowrap"
+                  :class="showTrendDate(index) ? '' : 'invisible'"
+                  :aria-hidden="showTrendDate(index) ? undefined : 'true'"
+                >{{ day.date.slice(5) }}</span>
+              </div>
+            </div>
           </div>
           <p v-else class="text-xs text-ink-4">此范围内无记录</p>
         </div>

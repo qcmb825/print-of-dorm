@@ -1789,6 +1789,8 @@ onBeforeUnmount(() => {
         class="flex list-none flex-col p-0"
         enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
         enter-from-class="opacity-0 translate-x-1"
+        leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+        leave-to-class="opacity-0"
         move-class="transition duration-[var(--motion-dur-base)] ease-out"
       >
         <li
@@ -1835,35 +1837,42 @@ onBeforeUnmount(() => {
                       : 'transition-transform duration-[var(--motion-dur-fast)]'"
                   />
                 </button>
-                <ul
-                  v-if="expandedKeys.includes(order.id)"
-                  class="mt-1.5 space-y-1.5 border-l-2 pl-2"
-                  style="border-color: var(--secondary)"
+                <Transition
+                  enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+                  enter-from-class="opacity-0 -translate-y-1"
+                  leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+                  leave-to-class="opacity-0 -translate-y-1"
                 >
-                  <li v-for="(file, index) in (order.files ?? [])" :key="file.id" class="text-xs">
-                    <div class="flex min-w-0 items-center gap-1.5">
-                      <span class="tnum shrink-0 text-ink-3">{{ index + 1 }}</span>
-                      <span class="min-w-0 flex-1 truncate" :title="file.filename">
-                        {{ file.filename }}
-                      </span>
-                      <NButton
-                        size="tiny"
-                        quaternary
-                        :disabled="!canDownload(order)"
-                        @click="downloadFile(order, file.id, file.filename, file.size ?? undefined)"
-                      >
-                        下载
-                      </NButton>
-                    </div>
-                    <div class="truncate pl-5 text-2xs text-ink-3">
-                      {{ fileGradeOf(order, file) }}
-                      · {{ file.copies ?? order.copies ?? 1 }} 份
-                      <template v-if="fileDuplexOf(order, file)"> · {{ fileDuplexOf(order, file) }}</template>
-                      <template v-if="file.pages != null"> · {{ file.pages }} 页</template>
-                      <template v-if="file.size != null"> · {{ formatBytes(file.size) }}</template>
-                    </div>
-                  </li>
-                </ul>
+                  <ul
+                    v-if="expandedKeys.includes(order.id)"
+                    class="mt-1.5 space-y-1.5 border-l-2 pl-2"
+                    style="border-color: var(--secondary)"
+                  >
+                    <li v-for="(file, index) in (order.files ?? [])" :key="file.id" class="text-xs">
+                      <div class="flex min-w-0 items-center gap-1.5">
+                        <span class="tnum shrink-0 text-ink-3">{{ index + 1 }}</span>
+                        <span class="min-w-0 flex-1 truncate" :title="file.filename">
+                          {{ file.filename }}
+                        </span>
+                        <NButton
+                          size="tiny"
+                          quaternary
+                          :disabled="!canDownload(order)"
+                          @click="downloadFile(order, file.id, file.filename, file.size ?? undefined)"
+                        >
+                          下载
+                        </NButton>
+                      </div>
+                      <div class="truncate pl-5 text-2xs text-ink-3">
+                        {{ fileGradeOf(order, file) }}
+                        · {{ file.copies ?? order.copies ?? 1 }} 份
+                        <template v-if="fileDuplexOf(order, file)"> · {{ fileDuplexOf(order, file) }}</template>
+                        <template v-if="file.pages != null"> · {{ file.pages }} 页</template>
+                        <template v-if="file.size != null"> · {{ formatBytes(file.size) }}</template>
+                      </div>
+                    </li>
+                  </ul>
+                </Transition>
               </div>
               <!-- 单号在窄屏也从上面那行独立出来过（表格里是并进去的），
                    口径与宽屏一致：单号在前、加粗，编号与时间退到后面 -->

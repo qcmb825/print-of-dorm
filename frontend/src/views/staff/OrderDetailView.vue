@@ -362,11 +362,11 @@ onMounted(() => {
              （ignoredone 封面做法：数字占画面主角，标签退成一行小注记）。 -->
         <div
           v-if="order.pickup_code"
-          class="mt-4 flex items-end justify-between gap-4 border-t pt-3"
+          class="mt-4 flex flex-wrap items-end justify-between gap-4 border-t pt-3"
           style="border-color: var(--border)"
         >
           <span class="readout pb-1.5">取件单号 / PICKUP CODE</span>
-          <span class="tnum font-heading text-4xl leading-none font-bold tracking-[0.08em] sm:text-5xl">
+          <span class="tnum ml-auto font-heading text-4xl leading-none font-bold tracking-[0.08em] sm:text-5xl">
             {{ order.pickup_code }}
           </span>
         </div>
@@ -469,7 +469,7 @@ onMounted(() => {
                 style="border-color: var(--border)"
               >
                 <dt class="shrink-0 text-xs text-ink-3">{{ field.label }}</dt>
-                <dd class="tnum min-w-0 truncate text-right text-sm" :title="field.value ?? ''">
+                <dd class="tnum min-w-0 break-words text-right text-sm" :title="field.value ?? ''">
                   {{ field.value ?? '—' }}
                 </dd>
               </div>

@@ -181,7 +181,12 @@ onMounted(load)
             </span>
           </div>
 
-          <!-- 中奖横幅：开奖后它是这一张卡的第一眼。 -->
+          <!-- 初次打开就是已开奖时不补演；只有状态从未开奖变成已开奖时进入。 -->
+          <Transition
+            :appear="false"
+            enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+            enter-from-class="opacity-0 translate-y-1"
+          >
           <div
             v-if="round.status === 'drawn'"
             class="mt-3 flex items-start gap-3 border p-3"
@@ -214,6 +219,7 @@ onMounted(load)
               </p>
             </div>
           </div>
+          </Transition>
 
           <!-- 奖品档位：一期可以有多档，一等奖在前。每档一行，图与份数都在行里。 -->
           <ul class="mt-3 flex flex-col gap-3">

@@ -179,112 +179,123 @@ function close(): void {
       </template>
     </NInput>
 
-    <p v-if="missHint" class="mt-2 flex items-start gap-1.5 text-xs leading-5" style="color: var(--err)">
-      <CircleAlert :size="14" class="mt-0.5 shrink-0" />
-      <span>{{ missHint }}</span>
-    </p>
+    <Transition
+      enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      enter-from-class="opacity-0 translate-y-1"
+    >
+      <p v-if="missHint" class="mt-2 flex items-start gap-1.5 text-xs leading-5" style="color: var(--err)">
+        <CircleAlert :size="14" class="mt-0.5 shrink-0" />
+        <span>{{ missHint }}</span>
+      </p>
+    </Transition>
 
-    <template v-if="order">
-      <div
-        class="mt-4 border p-3"
-        style="border-color: var(--border); background-color: var(--muted)"
-      >
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <p
-              class="truncate text-sm font-bold"
-              :title="order.preset_content ?? order.filename"
-            >
-              {{ orderFileLabel(order) }}
-            </p>
-            <p class="tnum mt-0.5 text-2xs text-ink-3">
-              #{{ order.id }} · {{ shortTime(order.create_time) }}
-            </p>
-          </div>
-          <StatusTag :status="order.status" size="sm" />
-        </div>
-
-        <!-- 规格。取件时最常被弄错的就是份数和单双面（「6 份」看成「6 张」，
-             双面打成单面），所以这里不跟别的信息挤成一行小字，
-             份数单独做一个牌子、单双面放在它旁边。 -->
-        <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span class="spec-chip">{{ copiesLabel(order.copies) }}</span>
-          <span class="text-sm font-bold">
-            {{ order.duplex ? DUPLEX_LABELS[order.duplex] : '单面' }}
-            <span class="font-normal text-ink-3">
-              · {{ order.color_type ? COLOR_TYPE_LABEL[order.color_type] : '黑白' }}
-            </span>
-          </span>
-          <span class="text-xs text-ink-3" :title="order.paper_remark ?? undefined">
-            {{ paperLabel(order.paper_name) }}
-          </span>
-        </div>
-
-        <!-- 姓名和学号放在最显眼的一格：这一屏存在的理由就是「把纸交对人」，
-             昵称是学生自己起的、重名和改名都很常见，对不上柜台前的人。 -->
-        <div class="mt-3 border-t pt-3" style="border-color: var(--border)">
-          <p class="tech-label mb-1 text-ink-3 tech-label--cn text-xs">核对领取人</p>
-          <p class="text-base leading-6 font-bold">
-            {{ order.owner_real_name ?? order.owner_nickname ?? '（账号已注销）' }}
-            <span class="tnum ml-1 text-xs font-normal text-ink-3">
-              {{ order.owner_student_id ? `学号 ${order.owner_student_id}` : '名单里没有学号' }}
-            </span>
-          </p>
-          <p class="mt-0.5 text-xs text-ink-3">
-            {{ order.owner_nickname ?? '（已注销）' }} · {{ order.owner_dorm ?? '—' }}
-          </p>
-          <!-- 联系方式：本人来不了、托室友代取的情况，得有个能当场打过去的电话 -->
-          <p class="mt-0.5 truncate text-xs text-ink-3">
-            {{ contactLabel(order.owner_contact_type, order.owner_contact) }}
-          </p>
-        </div>
-
-        <div class="mt-3 flex flex-wrap items-center gap-x-3 border-t pt-3 text-xs" style="border-color: var(--border)">
-          <span
-            :class="
-              order.price === null || order.price === undefined ? 'text-ink-3' : 'tnum font-bold'
-            "
-          >
-            费用 {{ priceLabel(order.price) }}
-          </span>
-          <span class="tnum text-ink-3">
-            单号 {{ pickupCodeLabel(order.pickup_code) }}
-          </span>
-          <span v-if="order.claimer_nickname" class="text-ink-3">
-            接单 {{ order.claimer_nickname }}
-          </span>
-        </div>
-
-        <!-- 预设服务那一句话：没有文件可看，这句话就是这一单的全部内容 -->
-        <p
-          v-if="order.preset_content"
-          class="mt-3 border-t pt-3 text-xs leading-5 whitespace-pre-wrap text-ink-3"
-          style="border-color: var(--border)"
+    <!-- 只做新结果的入场；新查询开始时 order 已同步清空，不能靠 out-in / 离场拖住旧结果。 -->
+    <Transition
+      enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      enter-from-class="opacity-0 translate-y-1"
+    >
+      <div v-if="order" :key="order.id">
+        <div
+          class="mt-4 border p-3"
+          style="border-color: var(--border); background-color: var(--muted)"
         >
-          {{ order.preset_content }}
-        </p>
-      </div>
-
-      <!-- 出票：核销成功的那一下，从弹窗里"吐"出一张票根（见 base.css 的 .ticket-stub）。
-           它不是把 NAlert 换了个皮 —— 票根上写着**取件码**，柜台剪下来就能贴在包裹上；
-           而"已标记已取件"这句话仍然在，只是从一条警示条变成了票根上的一行结论。
-           票据内容全部来自这一单的真实字段，没有一处是编排出来的。 -->
-      <div v-if="justPicked" class="ticket-stub ticket-stub--in mt-3">
-        <span class="ticket-stub__teeth" aria-hidden="true" />
-        <div class="ticket-stub__body px-3 py-2.5">
-          <div class="flex items-center justify-between gap-3">
-            <span class="readout">PICKUP CONFIRMED</span>
-            <span class="readout">{{ order?.pickup_code ? pickupCodeLabel(order.pickup_code) : '' }}</span>
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p
+                class="truncate text-sm font-bold"
+                :title="order.preset_content ?? order.filename"
+              >
+                {{ orderFileLabel(order) }}
+              </p>
+              <p class="tnum mt-0.5 text-2xs text-ink-3">
+                #{{ order.id }} · {{ shortTime(order.create_time) }}
+              </p>
+            </div>
+            <StatusTag :status="order.status" size="sm" />
           </div>
-          <p class="mt-1 text-sm font-semibold" style="color: var(--status-done)">
-            已标记「已取件」· 可以交件
+
+          <!-- 规格。取件时最常被弄错的就是份数和单双面（「6 份」看成「6 张」，
+               双面打成单面），所以这里不跟别的信息挤成一行小字，
+               份数单独做一个牌子、单双面放在它旁边。 -->
+          <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span class="spec-chip">{{ copiesLabel(order.copies) }}</span>
+            <span class="text-sm font-bold">
+              {{ order.duplex ? DUPLEX_LABELS[order.duplex] : '单面' }}
+              <span class="font-normal text-ink-3">
+                · {{ order.color_type ? COLOR_TYPE_LABEL[order.color_type] : '黑白' }}
+              </span>
+            </span>
+            <span class="text-xs text-ink-3" :title="order.paper_remark ?? undefined">
+              {{ paperLabel(order.paper_name) }}
+            </span>
+          </div>
+
+          <!-- 姓名和学号放在最显眼的一格：这一屏存在的理由就是「把纸交对人」，
+               昵称是学生自己起的、重名和改名都很常见，对不上柜台前的人。 -->
+          <div class="mt-3 border-t pt-3" style="border-color: var(--border)">
+            <p class="tech-label mb-1 text-ink-3 tech-label--cn text-xs">核对领取人</p>
+            <p class="text-base leading-6 font-bold">
+              {{ order.owner_real_name ?? order.owner_nickname ?? '（账号已注销）' }}
+              <span class="tnum ml-1 text-xs font-normal text-ink-3">
+                {{ order.owner_student_id ? `学号 ${order.owner_student_id}` : '名单里没有学号' }}
+              </span>
+            </p>
+            <p class="mt-0.5 text-xs text-ink-3">
+              {{ order.owner_nickname ?? '（已注销）' }} · {{ order.owner_dorm ?? '—' }}
+            </p>
+            <!-- 联系方式：本人来不了、托室友代取的情况，得有个能当场打过去的电话 -->
+            <p class="mt-0.5 truncate text-xs text-ink-3">
+              {{ contactLabel(order.owner_contact_type, order.owner_contact) }}
+            </p>
+          </div>
+
+          <div class="mt-3 flex flex-wrap items-center gap-x-3 border-t pt-3 text-xs" style="border-color: var(--border)">
+            <span
+              :class="
+                order.price === null || order.price === undefined ? 'text-ink-3' : 'tnum font-bold'
+              "
+            >
+              费用 {{ priceLabel(order.price) }}
+            </span>
+            <span class="tnum text-ink-3">
+              单号 {{ pickupCodeLabel(order.pickup_code) }}
+            </span>
+            <span v-if="order.claimer_nickname" class="text-ink-3">
+              接单 {{ order.claimer_nickname }}
+            </span>
+          </div>
+
+          <!-- 预设服务那一句话：没有文件可看，这句话就是这一单的全部内容 -->
+          <p
+            v-if="order.preset_content"
+            class="mt-3 border-t pt-3 text-xs leading-5 whitespace-pre-wrap text-ink-3"
+            style="border-color: var(--border)"
+          >
+            {{ order.preset_content }}
           </p>
         </div>
+
+        <!-- 出票：核销成功的那一下，从弹窗里"吐"出一张票根（见 base.css 的 .ticket-stub）。
+             它不是把 NAlert 换了个皮 —— 票根上写着**取件码**，柜台剪下来就能贴在包裹上；
+             而"已标记已取件"这句话仍然在，只是从一条警示条变成了票根上的一行结论。
+             票据内容全部来自这一单的真实字段，没有一处是编排出来的。 -->
+        <div v-if="justPicked" class="ticket-stub ticket-stub--in mt-3">
+          <span class="ticket-stub__teeth" aria-hidden="true" />
+          <div class="ticket-stub__body px-3 py-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <span class="readout">PICKUP CONFIRMED</span>
+              <span class="readout">{{ order?.pickup_code ? pickupCodeLabel(order.pickup_code) : '' }}</span>
+            </div>
+            <p class="mt-1 text-sm font-semibold" style="color: var(--status-done)">
+              已标记「已取件」· 可以交件
+            </p>
+          </div>
+        </div>
+        <NAlert v-else-if="blockReason" type="warning" :bordered="false" class="mt-3">
+          {{ blockReason }}
+        </NAlert>
       </div>
-      <NAlert v-else-if="blockReason" type="warning" :bordered="false" class="mt-3">
-        {{ blockReason }}
-      </NAlert>
-    </template>
+    </Transition>
 
     <template #footer>
       <div class="flex justify-end gap-2">

@@ -216,8 +216,8 @@ onMounted(() => {
     </PageHeader>
 
     <div class="grid gap-4 lg:grid-cols-[minmax(320px,420px)_1fr]">
-      <!-- 编辑区 -->
-      <section class="panel h-fit p-4">
+      <!-- 编辑区跨两行：取件信息与历史列表依次落在右栏，避免第三个自动放置项跑到左下。 -->
+      <section class="panel h-fit p-4 lg:row-span-2">
         <h3 class="mb-3 flex items-center gap-2 font-heading text-base font-bold">
           <component :is="editingId === null ? Plus : Pencil" :size="15" style="color: var(--accent-text)" />
           {{ editingId === null ? '发布新公告' : `编辑公告 #${editingId}` }}

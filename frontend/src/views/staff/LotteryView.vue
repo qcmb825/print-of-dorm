@@ -50,6 +50,7 @@ const items = ref<LotteryAdminItem[]>([])
 const detail = ref<LotteryAdminDetail | null>(null)
 const selectedId = ref<number | null>(null)
 const loading = ref(true)
+const hasLoaded = ref(false)
 const detailLoading = ref(false)
 /** 名单**没读到**（与「读到空名单」是两件事，见 loadDetail 里的注释）。 */
 const detailError = ref(false)
@@ -216,17 +217,19 @@ async function load(): Promise<void> {
       (item) => item.id === selectedId.value && item.status === 'open',
     )
     fillForm(editable ?? openItem.value)
-    if (selectedId.value) await loadDetail(selectedId.value)
+    if (selectedId.value) await loadDetail(selectedId.value, true)
     else detail.value = null
   } catch {
     message.error('抽奖列表没读到 · 稍后重试')
   } finally {
     loading.value = false
+    hasLoaded.value = true
   }
 }
 
-async function loadDetail(id: number): Promise<void> {
-  detailLoading.value = true
+async function loadDetail(id: number, preserveContent = false): Promise<void> {
+  const preserveCurrent = preserveContent && detail.value?.id === id
+  if (!preserveCurrent) detailLoading.value = true
   detailError.value = false
   try {
     detail.value = await lotteryApi.adminDetail(id)
@@ -237,7 +240,7 @@ async function loadDetail(id: number): Promise<void> {
     detailError.value = true
     message.error('参与名单没读到 · 稍后重试')
   } finally {
-    detailLoading.value = false
+    if (!preserveCurrent) detailLoading.value = false
   }
 }
 
@@ -412,6 +415,7 @@ async function onImagePicked(event: Event): Promise<void> {
     await lotteryApi.adminUploadImage(target, file, prizeId)
     message.success('配图已更新')
     //    列表与详情都要重取：列表里那一列的「图」标记也来自 prizes。
+    //    load() 会保留当前详情内容，避免刷新时整张名单闪成骨架。
     await load()
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '配图没更新 · 稍后重试')
@@ -448,7 +452,7 @@ onMounted(load)
       </template>
     </PageHeader>
 
-    <div v-if="loading" class="flex flex-col gap-3">
+    <div v-if="loading && !hasLoaded" class="flex flex-col gap-3">
       <NSkeleton height="200px" :sharp="false" />
       <NSkeleton height="160px" :sharp="false" />
     </div>
@@ -615,12 +619,19 @@ onMounted(load)
           <span class="readout">{{ items.length }} 期</span>
         </div>
 
-        <div v-if="!items.length" class="mt-3">
+        <Transition
+          mode="out-in"
+          enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          enter-from-class="opacity-0"
+          leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          leave-to-class="opacity-0"
+        >
+        <div v-if="!items.length" key="empty" class="mt-3">
           <EmptyState code="00 / LOTTERY EMPTY" title="还没有抽奖活动"
             hint="填好上面那张表就能开第一期" />
         </div>
 
-        <div v-else class="mt-3 overflow-x-auto">
+        <div v-else key="populated" class="mt-3 overflow-x-auto">
           <table class="w-full min-w-140 text-sm">
             <thead>
               <tr class="border-b text-left" style="border-color: var(--border)">
@@ -635,7 +646,14 @@ onMounted(load)
                 <th class="px-2 py-2"></th>
               </tr>
             </thead>
-            <tbody>
+            <TransitionGroup
+              tag="tbody"
+              enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+              enter-from-class="opacity-0 translate-x-1"
+              leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+              leave-to-class="opacity-0"
+              move-class="transition duration-[var(--motion-dur-base)] ease-out"
+            >
               <tr
                 v-for="item in items"
                 :key="item.id"
@@ -666,9 +684,10 @@ onMounted(load)
                   <NButton size="tiny" quaternary @click.stop="select(item.id)">名单</NButton>
                 </td>
               </tr>
-            </tbody>
+            </TransitionGroup>
           </table>
         </div>
+        </Transition>
 
         <!-- 快捷动作。**外层只看「选中了哪一期」**，不要求它是「在架」的那期：
              原先外层判 inShelfItem，于是选中一张已归档的历史期时整块都不渲染 ——
@@ -720,70 +739,89 @@ onMounted(load)
           </span>
         </div>
 
-        <div v-if="detailLoading" class="mt-3">
-          <NSkeleton height="120px" :sharp="false" />
-        </div>
-        <!-- 读取失败不能落进「还没有人参与」那个空态：那是**一句结论**，而这时
-             我们什么都不知道（cc1c536 修过的正是这种假空态）。 -->
-        <div v-else-if="detailError" class="mt-3">
-          <EmptyState code="ERR / ENTRIES" title="参与名单没读到" hint="多半是网络没跟上" tone="alarm">
-            <template #action>
-              <NButton v-if="selectedId" size="small" @click="loadDetail(selectedId)">
-                <template #icon><RefreshCw :size="14" /></template>
-                重试
-              </NButton>
-            </template>
-          </EmptyState>
-        </div>
-        <div v-else-if="!detail || !detail.entries.length" class="mt-3">
-          <EmptyState code="00 / NO ENTRIES" title="这一期还没有人参与" />
-        </div>
-        <div v-else class="mt-3 overflow-x-auto">
-          <table class="w-full min-w-200 text-sm">
-            <thead>
-              <tr class="border-b text-left" style="border-color: var(--border)">
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">昵称</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">姓名</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">学号</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">宿舍</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">QQ</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">参与时刻</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">中的奖品</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">邮件</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="entry in detail.entries"
-                :key="entry.user_id"
-                class="border-b"
-                style="border-color: var(--border-subtle)"
-                :style="entry.is_winner ? 'background-color: var(--accent-tint-soft)' : undefined"
-              >
-                <td class="px-2 py-2 font-semibold">{{ entry.nickname }}</td>
-                <td class="px-2 py-2">{{ entry.real_name }}</td>
-                <td class="tnum px-2 py-2">{{ entry.student_id }}</td>
-                <td class="px-2 py-2">{{ entry.dorm }}</td>
-                <td class="tnum px-2 py-2">{{ entry.qq || '—' }}</td>
-                <td class="tnum px-2 py-2">{{ fullTime(entry.joined_at) }}</td>
-                <!--    中的是哪一档：多奖品之后「中奖」不再是一个布尔，
-                        「中了二等奖」和「中了一等奖」在柜台是两件事。 -->
-                <td
-                  class="px-2 py-2 font-semibold"
-                  :style="entry.is_winner ? 'color: var(--accent-text)' : undefined"
+        <Transition
+          mode="out-in"
+          enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          enter-from-class="opacity-0"
+          leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          leave-to-class="opacity-0"
+        >
+          <div
+            v-if="detailLoading"
+            :key="`loading-${selectedId ?? 'none'}`"
+            class="mt-3"
+          >
+            <NSkeleton height="120px" :sharp="false" />
+          </div>
+          <!-- 读取失败不能落进「还没有人参与」那个空态：那是**一句结论**，而这时
+               我们什么都不知道（cc1c536 修过的正是这种假空态）。 -->
+          <div
+            v-else-if="detailError"
+            :key="`error-${selectedId ?? 'none'}`"
+            class="mt-3"
+          >
+            <EmptyState code="ERR / ENTRIES" title="参与名单没读到" hint="多半是网络没跟上" tone="alarm">
+              <template #action>
+                <NButton v-if="selectedId" size="small" @click="loadDetail(selectedId)">
+                  <template #icon><RefreshCw :size="14" /></template>
+                  重试
+                </NButton>
+              </template>
+            </EmptyState>
+          </div>
+          <div
+            v-else-if="!detail || !detail.entries.length"
+            :key="`empty-${selectedId ?? 'none'}`"
+            class="mt-3"
+          >
+            <EmptyState code="00 / NO ENTRIES" title="这一期还没有人参与" />
+          </div>
+          <div v-else :key="`entries-${detail.id}`" class="mt-3 overflow-x-auto">
+            <table class="w-full min-w-200 text-sm">
+              <thead>
+                <tr class="border-b text-left" style="border-color: var(--border)">
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">昵称</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">姓名</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">学号</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">宿舍</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">QQ</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">参与时刻</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">中的奖品</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">邮件</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="entry in detail.entries"
+                  :key="entry.user_id"
+                  class="border-b"
+                  style="border-color: var(--border-subtle)"
+                  :style="entry.is_winner ? 'background-color: var(--accent-tint-soft)' : undefined"
                 >
-                  {{ entry.win_prize_name ?? '' }}
-                </td>
-                <td class="px-2 py-2" :style="entry.notify_error ? 'color: var(--err)' : undefined">
-                  {{ notifyLabel(entry) }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="detail.status === 'drawn' || detail.status === 'archived'" class="mt-2 text-xs text-ink-3">
-            「无邮箱 / 发送失败」的，按名单上的 QQ 手动说一声。
-          </p>
-        </div>
+                  <td class="px-2 py-2 font-semibold">{{ entry.nickname }}</td>
+                  <td class="px-2 py-2">{{ entry.real_name }}</td>
+                  <td class="tnum px-2 py-2">{{ entry.student_id }}</td>
+                  <td class="px-2 py-2">{{ entry.dorm }}</td>
+                  <td class="tnum px-2 py-2">{{ entry.qq || '—' }}</td>
+                  <td class="tnum px-2 py-2">{{ fullTime(entry.joined_at) }}</td>
+                  <!-- 多奖品之后必须写清中了哪一档，不能只显示一个布尔。 -->
+                  <td
+                    class="px-2 py-2 font-semibold"
+                    :style="entry.is_winner ? 'color: var(--accent-text)' : undefined"
+                  >
+                    {{ entry.win_prize_name ?? '' }}
+                  </td>
+                  <td class="px-2 py-2" :style="entry.notify_error ? 'color: var(--err)' : undefined">
+                    {{ notifyLabel(entry) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-if="detail.status === 'drawn' || detail.status === 'archived'" class="mt-2 text-xs text-ink-3">
+              「无邮箱 / 发送失败」的，按名单上的 QQ 手动说一声。
+            </p>
+          </div>
+        </Transition>
       </section>
     </template>
   </div>

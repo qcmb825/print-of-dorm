@@ -269,18 +269,34 @@ async function withdraw(order: Order): Promise<void> {
 
     <!-- 四格汇总：与「服务数据」的指标格同一件东西 —— 左缘立一条竖刻度（.gauge），
          读起来像仪表读数窗。pl-4 不能省：刻度占的是内边距，压到标签上就成了脏东西。 -->
-    <div v-if="orders.length" class="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-      <StatCell label="进行中" :value="summary.active" :ticking="tickActive" />
-      <!-- 「可取件」那格不接 value-tick：数字本来就是强调色，那一跳在它身上看不见 ——
-           不给它另发明第二种信号（同一页里两种变化反馈比少一种更容易误读）。 -->
-      <StatCell label="可取件" :value="summary.ready" accent hot />
-      <StatCell label="已取件" :value="summary.done" :ticking="tickDone" />
-      <!-- 合计只统计当前这一页拉到的订单（此接口不带分页，学生自己能看到全部） -->
-      <StatCell label="已计费合计" :value="`¥${spent.toFixed(2)}`" :ticking="tickSpent" />
-    </div>
+    <Transition
+      enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+      enter-from-class="opacity-0"
+      leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      leave-to-class="opacity-0"
+    >
+      <div v-if="orders.length" class="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        <StatCell label="进行中" :value="summary.active" :ticking="tickActive" />
+        <!-- 「可取件」那格不接 value-tick：数字本来就是强调色，那一跳在它身上看不见 ——
+             不给它另发明第二种信号（同一页里两种变化反馈比少一种更容易误读）。 -->
+        <StatCell label="可取件" :value="summary.ready" accent hot />
+        <StatCell label="已取件" :value="summary.done" :ticking="tickDone" />
+        <!-- 合计只统计当前这一页拉到的订单（此接口不带分页，学生自己能看到全部） -->
+        <StatCell label="已计费合计" :value="`¥${spent.toFixed(2)}`" :ticking="tickSpent" />
+      </div>
+    </Transition>
 
+    <!-- 载入、两种空态与列表是互斥的整区状态；列表内部的新增/撤回仍由下面的
+         TransitionGroup 自己处理。 -->
+    <Transition
+      mode="out-in"
+      enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      enter-from-class="opacity-0 translate-y-1"
+      leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      leave-to-class="opacity-0"
+    >
     <!-- 空态之一：真的没有订单 -->
-    <div v-if="loading && !orders.length" class="flex flex-col gap-3">
+    <div v-if="loading && !orders.length" key="loading" class="flex flex-col gap-3">
       <NSkeleton v-for="index in 3" :key="index" height="96px" :sharp="false" />
     </div>
 
@@ -288,7 +304,7 @@ async function withdraw(order: Order): Promise<void> {
          空队列在这个系统里不是"出错了"，而是"队列是空的" —— 所以它长得像一份待填的
          表格，而不是一个失败的画面（NEmpty 那种居中图标 + 一句话是通用后台的形状，
          这里换成"空的工单格"，与列表同源）。 -->
-    <div v-else-if="!orders.length" class="grid place-items-center py-8">
+    <div v-else-if="!orders.length" key="true-empty" class="grid place-items-center py-8">
       <div
         class="bracket-lg w-full max-w-md px-6 py-8 text-center"
         style="--bracket-arm: 22px"
@@ -308,7 +324,7 @@ async function withdraw(order: Order): Promise<void> {
     <!-- 空态之二：有订单，但都被「隐藏已取件」筛掉了。
          **不能**复用上面那个「还没有订单」—— 那是在说谎：单子就在库里斯，
          只是被自己的一个开关挡住了。这里给的是「把开关关掉」的出口。 -->
-    <div v-else-if="!visibleOrders.length" class="grid place-items-center py-8">
+    <div v-else-if="!visibleOrders.length" key="filtered-empty" class="grid place-items-center py-8">
       <div class="bracket-lg w-full max-w-md px-6 py-8 text-center" style="--bracket-arm: 22px">
         <span class="readout">FILTERED / {{ orders.length }} HIDDEN</span>
         <div class="mt-3 flex justify-center text-ink-4">
@@ -337,6 +353,7 @@ async function withdraw(order: Order): Promise<void> {
          这正是"宁可少动一次"的那一侧。 -->
     <TransitionGroup
       v-else
+      key="list"
       tag="ul"
       class="m-0 flex list-none flex-col p-0"
       enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
@@ -519,5 +536,6 @@ async function withdraw(order: Order): Promise<void> {
         </div>
       </li>
     </TransitionGroup>
+    </Transition>
   </div>
 </template>

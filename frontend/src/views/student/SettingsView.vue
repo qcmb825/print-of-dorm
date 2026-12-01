@@ -40,6 +40,7 @@ import {
 import {
   NAlert,
   NButton,
+  NCollapseTransition,
   NInput,
   NInputNumber,
   NSelect,
@@ -921,26 +922,28 @@ onMounted(() => {
               </span>
               <NSwitch v-model:value="prefsForm.quietOn" :round="false" size="small" aria-label="免打扰时段" />
             </div>
-            <div v-if="prefsForm.quietOn" class="mt-2.5 flex flex-wrap items-center gap-2">
-              <NTimePicker
-                v-model:formatted-value="prefsForm.quiet_from"
-                format="HH:mm"
-                value-format="HH:mm"
-                size="small"
-                class="w-28"
-                :clearable="false"
-              />
-              <span class="text-xs text-ink-3">到</span>
-              <NTimePicker
-                v-model:formatted-value="prefsForm.quiet_to"
-                format="HH:mm"
-                value-format="HH:mm"
-                size="small"
-                class="w-28"
-                :clearable="false"
-              />
-              <span class="text-xs text-ink-3">（跨零点有效 · 22:00 → 08:00 即一夜）</span>
-            </div>
+            <NCollapseTransition>
+              <div v-if="prefsForm.quietOn" class="mt-2.5 flex flex-wrap items-center gap-2">
+                <NTimePicker
+                  v-model:formatted-value="prefsForm.quiet_from"
+                  format="HH:mm"
+                  value-format="HH:mm"
+                  size="small"
+                  class="w-28"
+                  :clearable="false"
+                />
+                <span class="text-xs text-ink-3">到</span>
+                <NTimePicker
+                  v-model:formatted-value="prefsForm.quiet_to"
+                  format="HH:mm"
+                  value-format="HH:mm"
+                  size="small"
+                  class="w-28"
+                  :clearable="false"
+                />
+                <span class="text-xs text-ink-3">（跨零点有效 · 22:00 → 08:00 即一夜）</span>
+              </div>
+            </NCollapseTransition>
           </div>
 
           <!-- ③ 默认打印参数与订单每页条数 -->

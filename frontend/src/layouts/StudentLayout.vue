@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 学生端布局：手机优先 —— 顶部栏 + 内容区 + 底部标签栏，宽屏时标签栏挪到顶部。 */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ClipboardList, LayoutDashboard, MessageSquare, TrendingUp, Upload } from '@lucide/vue'
 import { NAlert } from 'naive-ui'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
@@ -76,13 +76,42 @@ const navItems = computed(() => [
 
 const currentPath = computed(() => route.path)
 
-/** 两处导航各自的滑块（横向顶栏一件、窄屏底栏一件）。
- *  它们**同时存在**（一个 md:flex、一个 md:hidden），所以不能共用一个实例：
- *  各自量自己的项。数据属性挂在 nav 上，base.css 用它把逐项的 ::before 记号让位。 */
+/** 两套导航各自量自己的滑块；同一时刻只显示一套。 */
 const topNav = ref<HTMLElement | null>(null)
 const tabBar = ref<HTMLElement | null>(null)
 useNavSlider(topNav, () => currentPath.value, { vertical: false })
 useNavSlider(tabBar, () => currentPath.value, { vertical: false })
+
+/** 顶栏不是按设备名切换，而是按品牌、实际栏目、抽奖徽标与账号区的真实宽度切换。
+ * 空间不足时顶部导航仍保留一份不可见的测量布局，scrollWidth 因而始终可读；
+ * 它自身 overflow:hidden，不会把页面撑出横向滚动。 */
+const headerRow = ref<HTMLElement | null>(null)
+const headerActions = ref<HTMLElement | null>(null)
+const showTopNav = ref(false)
+let fitObserver: ResizeObserver | undefined
+
+function fitNavigation(): void {
+  const row = headerRow.value
+  const nav = topNav.value
+  const actions = headerActions.value
+  if (!row || !nav || !actions) return
+  const brand = row.querySelector<HTMLElement>(':scope > a[href="/"]')
+  const lottery = row.querySelector<HTMLElement>(':scope > a[href="/lottery"]')
+  const fixedItems = [brand, lottery, actions].filter((el): el is HTMLElement => el !== null)
+  const rowStyle = getComputedStyle(row)
+  const gap = Number.parseFloat(rowStyle.columnGap) || 0
+  const navMargin = Number.parseFloat(getComputedStyle(nav).marginLeft) || 0
+  const fixedWidth = fixedItems.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0)
+  const required = fixedWidth + nav.scrollWidth + navMargin + gap * fixedItems.length
+  const available = row.clientWidth
+    - (Number.parseFloat(rowStyle.paddingLeft) || 0)
+    - (Number.parseFloat(rowStyle.paddingRight) || 0)
+  showTopNav.value = required <= available
+  if (brand) fitObserver?.observe(brand)
+  if (lottery) fitObserver?.observe(lottery)
+}
+
+onBeforeUnmount(() => fitObserver?.disconnect())
 
 /** 页码读数：`P.02/05`。它是**导航序号**，不是虚构的文档页码 ——
  *  学生端这一栏就是终端里的五个视图，读数说的是"你在第几个"。
@@ -116,7 +145,16 @@ async function loadLotteryHint(): Promise<void> {
 }
 
 watch(() => route.path, loadLotteryHint)
+watch([navItems, lotteryHint], () => { void nextTick(fitNavigation) })
 onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined') {
+    fitObserver = new ResizeObserver(fitNavigation)
+    if (headerRow.value) fitObserver.observe(headerRow.value)
+    if (topNav.value) fitObserver.observe(topNav.value)
+    if (headerActions.value) fitObserver.observe(headerActions.value)
+  }
+  fitNavigation()
+  void document.fonts?.ready.then(fitNavigation)
   void announcement.load()
   void loadLotteryHint()
 })
@@ -143,7 +181,7 @@ onMounted(() => {
         padding-top: env(safe-area-inset-top);
       "
     >
-      <div class="mx-auto flex h-14 max-w-6xl items-center gap-3 px-3 sm:h-16 sm:px-5">
+      <div ref="headerRow" class="mx-auto flex h-14 max-w-6xl items-center gap-3 px-3 sm:h-16 sm:px-5">
         <BrandMark />
         <!-- 抽奖徽标：有在架活动才出现（hint.active 由服务端说了算，见 lotteryApi.hint）。
              多期并存时后面缀期数（「抽奖 · 2」）—— 学生要知道自己有两期可以看，
@@ -165,14 +203,21 @@ onMounted(() => {
           {{ lotteryHint.status === 'drawn' ? '开奖' : '抽奖' }}
           <span v-if="lotteryHint.count > 1" class="readout">{{ lotteryHint.count }}</span>
         </RouterLink>
-        <!-- 横向导航放到 md：sm(640) 就显示的话，staff 的 4 个导航项会和品牌、
-             账号区挤在一行，实测在 640px 会溢出 31px。窄屏继续用底部标签栏。 -->
-        <nav ref="topNav" class="relative ml-4 hidden items-center gap-1 md:flex" data-nav-slider aria-label="主导航">
+        <!-- fitNavigation 按真实内容宽度整组切换；不可见时仅保留测量布局。 -->
+        <nav
+          ref="topNav"
+          class="ml-4 items-center gap-1"
+          :class="showTopNav
+            ? 'relative flex'
+            : 'absolute invisible pointer-events-none left-0 flex w-0 overflow-hidden'"
+          data-nav-slider
+          aria-label="主导航"
+        >
           <RouterLink
             v-for="item in navItems"
             :key="item.to"
             :to="item.to"
-            class="nav-link flex items-center gap-2 px-4 py-2.5 text-base font-semibold no-underline"
+            class="nav-link flex shrink-0 items-center gap-2 px-4 py-2.5 text-base font-semibold whitespace-nowrap no-underline"
             :class="currentPath === item.to && 'nav-link--active'"
             :style="
               currentPath === item.to
@@ -184,10 +229,9 @@ onMounted(() => {
             {{ item.label }}
           </RouterLink>
         </nav>
-        <div class="ml-auto flex items-center gap-2">
-          <!-- 终端读数：与学生端这一页的编号同源，也是四角装饰里"右上角那一件"。
-               窄屏藏起来 —— 顶栏在 375px 上已经很挤。 -->
-          <span class="readout hidden lg:inline" aria-hidden="true">STUDENT TERMINAL</span>
+        <div ref="headerActions" class="ml-auto flex shrink-0 items-center gap-2">
+          <!-- 纯装饰的终端读数只在超宽屏出现，不与功能导航抢空间。 -->
+          <span class="readout hidden 2xl:inline" aria-hidden="true">STUDENT TERMINAL</span>
           <UserMenu v-if="auth.isLoggedIn" />
         </div>
       </div>
@@ -195,22 +239,32 @@ onMounted(() => {
 
     <AnnouncementBar />
 
-    <div v-if="showQqReminder" class="mx-auto w-full max-w-6xl px-3 pt-3 sm:px-5 sm:pt-4">
-      <NAlert type="warning" :bordered="false" closable @close="dismissQqReminder">
-        账号未填 QQ 号 · 取件提醒无法送达；补充 QQ 后，其他资料才能保存。
-        <RouterLink
-          :to="{ name: 'student-settings' }"
-          class="ml-1 font-semibold underline underline-offset-2"
-          style="color: var(--warn)"
-        >
-          前往设置补充
-        </RouterLink>
-      </NAlert>
-    </div>
+    <Transition
+      enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+      enter-from-class="opacity-0 -translate-y-1"
+      leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      leave-to-class="opacity-0 -translate-y-1"
+    >
+      <div v-if="showQqReminder" class="mx-auto w-full max-w-6xl px-3 pt-3 sm:px-5 sm:pt-4">
+        <NAlert type="warning" :bordered="false" closable @close="dismissQqReminder">
+          账号未填 QQ 号 · 取件提醒无法送达；补充 QQ 后，其他资料才能保存。
+          <RouterLink
+            :to="{ name: 'student-settings' }"
+            class="ml-1 font-semibold underline underline-offset-2"
+            style="color: var(--warn)"
+          >
+            前往设置补充
+          </RouterLink>
+        </NAlert>
+      </div>
+    </Transition>
 
     <!-- min-w-0 不能省：main 是 flex 子项，默认的 min-width:auto 会让它被内部
          min-content 顶宽（窄屏下表现为整页多出 24px 横向滚动），必须显式允许收缩。 -->
-    <main class="sheet relative mx-auto w-full min-w-0 max-w-6xl flex-1 overflow-x-clip px-4 pt-6 pb-24 sm:px-8 sm:pt-10 sm:pb-14">
+    <main
+      class="sheet relative mx-auto w-full min-w-0 max-w-6xl flex-1 overflow-x-clip px-4 pt-6 sm:px-8 sm:pt-10"
+      :class="showTopNav ? 'pb-14' : 'pb-24'"
+    >
       <!-- 装饰四件套（括角/竖刻度/读数沟/幽灵字）见 MainChrome.vue。 -->
       <MainChrome />
       <!-- profile="inline"：这一层 stage 只包 <main> 里的页面组件，本站唯一的 fixed
@@ -224,7 +278,7 @@ onMounted(() => {
            要在这一层加回视差之前，先问一句「这里面有没有会重排或重绘的东西」。 -->
       <div>
         <RouterView v-slot="{ Component }">
-          <RouteTransition :transition-key="currentPath" profile="inline" route-root="/">
+          <RouteTransition :transition-key="currentPath" profile="inline">
             <component :is="Component" />
           </RouteTransition>
         </RouterView>
@@ -272,7 +326,7 @@ style="--depth: 6px"
       />
     </main>
 
-    <!-- 底部标签栏：窄屏用，与上面横向导航在 md 断点交接。
+    <!-- 底部标签栏与顶部导航由同一个 fitNavigation 结果互斥；内容区底部留白也跟随它。
          列数跟着导航项走，管理员会多一条"管理控制台"
 
          这一栏的字是全站最小的一档，所以两态都得按小字的 4.5:1 来选色：
@@ -285,7 +339,8 @@ style="--depth: 6px"
          东西就各自漂了 —— 而漂开的表现只是"水印被切掉半截"，没人会想到是这里。 -->
     <nav
       ref="tabBar"
-      class="fixed inset-x-0 bottom-0 z-20 grid border-t md:hidden"
+      class="fixed inset-x-0 bottom-0 z-20 border-t"
+      :class="showTopNav ? 'hidden' : 'grid'"
       data-nav-slider
       :style="{
         gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,

@@ -73,7 +73,8 @@ const clock = useClock()
         </div>
         <p v-if="subtitle" class="mt-3 max-w-2xl text-base text-ink-3">{{ subtitle }}</p>
       </div>
-      <div class="flex shrink-0 flex-wrap items-center gap-2">
+      <!-- 操作区自身也要受当前行宽约束，否则内部 flex-wrap 会先在超宽容器里排成一行。 -->
+      <div class="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2">
         <slot name="actions" />
       </div>
     </div>

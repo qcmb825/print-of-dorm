@@ -49,6 +49,7 @@ const message = useMessage()
 const items = ref<PriceItem[]>([])
 const lines = ref<string[]>([])
 const loading = ref(true)
+const hasLoaded = ref(false)
 const saving = ref(false)
 const loadFailed = ref(false)
 const limits = reactive({
@@ -185,6 +186,7 @@ async function load(): Promise<void> {
     message.error(error instanceof ApiError ? error.message : '价目表读取失败')
   } finally {
     loading.value = false
+    hasLoaded.value = true
   }
 }
 
@@ -345,7 +347,7 @@ onMounted(load)
       点右上角「刷新」重试 · 读取失败时保存已禁用，避免用空规则覆盖线上配置。
     </NAlert>
 
-    <NSkeleton v-if="loading" text :repeat="8" class="panel p-4" />
+    <NSkeleton v-if="loading && !hasLoaded" text :repeat="8" class="panel p-4" />
 
     <template v-else-if="!loadFailed">
       <!-- 公式与全局系数 -->
@@ -467,14 +469,22 @@ onMounted(load)
           </span>
         </h3>
 
+        <Transition
+          mode="out-in"
+          enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          enter-from-class="opacity-0"
+          leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+          leave-to-class="opacity-0"
+        >
         <EmptyState
           v-if="!items.length"
+          key="empty"
           code="00 / NO PRICE ITEM"
           title="暂无价目项"
           hint="学生下单时选不到档位，算不出预估价（订单照下，金额由你核定）· 先新增一档"
         />
 
-        <div v-else class="overflow-x-auto">
+        <div v-else key="populated" class="overflow-x-auto">
           <table class="w-full border-collapse text-sm">
             <thead>
               <tr class="text-left text-xs text-ink-3">
@@ -486,7 +496,14 @@ onMounted(load)
                 <th class="border-b py-2 font-normal" style="border-color: var(--border)">操作</th>
               </tr>
             </thead>
-            <tbody>
+            <TransitionGroup
+              tag="tbody"
+              enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
+              enter-from-class="opacity-0 translate-x-1"
+              leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+              leave-to-class="opacity-0"
+              move-class="transition duration-[var(--motion-dur-base)] ease-out"
+            >
               <tr
                 v-for="item in items"
                 :key="item.id"
@@ -533,9 +550,10 @@ onMounted(load)
                   </div>
                 </td>
               </tr>
-            </tbody>
+            </TransitionGroup>
           </table>
         </div>
+        </Transition>
       </section>
 
       <!-- 说明（给学生看的那几条「注」） -->

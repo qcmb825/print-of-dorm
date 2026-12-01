@@ -12,7 +12,7 @@
  *   · 发码与验码都限流，命中是 429。这里只把服务端的 msg 原样显示，不翻译成「学号不对」，
  *     因为「学号不对」正是限流要掩盖的信息。
  */
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ArrowLeft, CircleCheck, Send } from '@lucide/vue'
 import {
   NAlert,
@@ -229,17 +229,16 @@ function endRound(): void {
 
 /** 回第一步改学号。不清已填的验证码/密码：改完学号回来还得重新做一遍，
  *  但把密码框清空只是多打几遍字，反而让人以为「刚才那步白做了」。 */
-async function goBack(): Promise<void> {
+function goBack(): void {
   step.value = 1
   serverError.value = ''
-  await nextTick()
-  sendInput.value?.focus()
 }
 
-/** 弹窗打开时焦点落在第一个输入框（第一步是学号，第二步是验证码）。
- *  挂在 NModal 的 after-enter 上而不是 watch(props.show) + nextTick：
- *  弹窗内容是懒挂载的，那个时刻 ref 还不一定存在。 */
+/** 弹窗打开与两步切换后，焦点都落在当前一步的第一个输入框。
+ *  挂在 NModal / 步骤 Transition 的 after-enter 上：弹窗内容是懒挂载的，
+ *  out-in 的新一步也要等旧一步离场后才挂载，nextTick 都早于可用的 ref。 */
 function focusFirst(): void {
+  if (!props.show) return
   if (step.value === 1) sendInput.value?.focus()
   else codeInput.value?.focus()
 }
@@ -282,91 +281,38 @@ watch(
       {{ serverError }}
     </NAlert>
 
-    <!-- ① 输学号 → 发码 -->
-    <NForm
-      v-if="step === 1"
-      ref="sendRef"
-      :model="sendForm"
-      :rules="sendRules"
-      label-placement="top"
-      :show-require-mark="false"
-      @submit.prevent="sendCode"
+    <Transition
+      mode="out-in"
+      enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      enter-from-class="opacity-0 translate-y-1"
+      leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
+      leave-to-class="opacity-0"
+      @after-enter="focusFirst"
     >
-      <p class="mb-4 text-sm leading-6 text-ink-3">
-        验证码会发到你注册时填的 QQ 邮箱（QQ号@qq.com）。没收到？确认学号没输错，或过一分钟再试。
-      </p>
-
-      <NFormItem label="学号" path="student_id">
-        <NInput
-          ref="sendInput"
-          v-model:value="sendForm.student_id"
-          placeholder="4-20 位数字"
-          :maxlength="20"
-          autocomplete="username"
-          :input-props="{ inputmode: 'numeric', autocapitalize: 'off', autocorrect: 'off' }"
-          @keydown.enter="sendCode"
-        />
-      </NFormItem>
-
-      <NButton
-        type="primary"
-        block
-        size="large"
-        :loading="sending"
-        :disabled="countdown > 0"
-        class="!font-bold"
-        @click="sendCode"
-      >
-        {{ countdown > 0 ? `${countdown} 秒后可重发` : '发送验证码' }}
-        <template #icon><Send :size="16" /></template>
-      </NButton>
-    </NForm>
-
-    <!-- ② 验证码 + 新密码 -->
-    <div v-else>
-      <div class="mb-4 flex items-center gap-2 border-b pb-2" style="border-color: var(--border)">
-        <span class="readout">学号</span>
-        <span class="readout ml-auto">{{ sendForm.student_id }}</span>
-      </div>
-
+      <!-- ① 输学号 → 发码 -->
       <NForm
-        ref="resetRef"
-        :model="resetForm"
-        :rules="resetRules"
+        v-if="step === 1"
+        key="send"
+        ref="sendRef"
+        :model="sendForm"
+        :rules="sendRules"
         label-placement="top"
         :show-require-mark="false"
-        @submit.prevent="submitReset"
+        @submit.prevent="sendCode"
       >
-        <NFormItem label="验证码" path="code">
-          <NInput
-            ref="codeInput"
-            v-model:value="codeValue"
-            :maxlength="CODE_LEN"
-            placeholder="6 位数字 · 见 QQ 邮箱"
-            autocomplete="one-time-code"
-            :input-props="{ inputmode: 'numeric', pattern: '[0-9]*' }"
-            @keydown.enter="submitReset"
-          />
-        </NFormItem>
+        <p class="mb-4 text-sm leading-6 text-ink-3">
+          验证码会发到你注册时填的 QQ 邮箱（QQ号@qq.com）。没收到？确认学号没输错，或过一分钟再试。
+        </p>
 
-        <NFormItem label="新密码" path="password">
+        <NFormItem label="学号" path="student_id">
           <NInput
-            v-model:value="resetForm.password"
-            type="password"
-            show-password-on="click"
-            placeholder="8-64 位"
-            autocomplete="new-password"
-            @keydown.enter="submitReset"
-          />
-        </NFormItem>
-        <NFormItem label="确认新密码" path="confirm_password">
-          <NInput
-            v-model:value="resetForm.confirm_password"
-            type="password"
-            show-password-on="click"
-            placeholder="再次输入"
-            autocomplete="new-password"
-            @keydown.enter="submitReset"
+            ref="sendInput"
+            v-model:value="sendForm.student_id"
+            placeholder="4-20 位数字"
+            :maxlength="20"
+            autocomplete="username"
+            :input-props="{ inputmode: 'numeric', autocapitalize: 'off', autocorrect: 'off' }"
+            @keydown.enter="sendCode"
           />
         </NFormItem>
 
@@ -374,37 +320,100 @@ watch(
           type="primary"
           block
           size="large"
-          :loading="submitting"
+          :loading="sending"
+          :disabled="countdown > 0"
           class="!font-bold"
-          @click="submitReset"
+          @click="sendCode"
         >
-          重置密码
-          <template #icon><CircleCheck :size="16" /></template>
+          {{ countdown > 0 ? `${countdown} 秒后可重发` : '发送验证码' }}
+          <template #icon><Send :size="16" /></template>
         </NButton>
       </NForm>
 
-      <!-- 退路：重新发送（受同一个倒计时约束，关掉弹窗再打开也还在计时）与返回上一步 -->
-      <div class="mt-3 flex items-center justify-between gap-3">
-        <!-- 颜色用 tailwind 的 text-ink-3 类，**不写 var(--ink-3)**：
-             那支自定义属性只存在于 Tailwind 的命名空间里，var() 取不到、也不报错，
-             表现只是「颜色不对」（见 styles/tokens.css 那段说明）。 -->
-        <button
-          type="button"
-          class="text-xs text-ink-3 underline decoration-dotted underline-offset-2 hover:text-ink-2 disabled:no-underline disabled:opacity-60"
-          :disabled="countdown > 0 || sending"
-          @click="sendCode"
+      <!-- ② 验证码 + 新密码 -->
+      <div v-else key="reset">
+        <div class="mb-4 flex items-center gap-2 border-b pb-2" style="border-color: var(--border)">
+          <span class="readout">学号</span>
+          <span class="readout ml-auto">{{ sendForm.student_id }}</span>
+        </div>
+
+        <NForm
+          ref="resetRef"
+          :model="resetForm"
+          :rules="resetRules"
+          label-placement="top"
+          :show-require-mark="false"
+          @submit.prevent="submitReset"
         >
-          {{ countdown > 0 ? `${countdown} 秒后可重发` : '重新发送' }}
-        </button>
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 text-xs text-ink-3 underline decoration-dotted underline-offset-2 hover:text-ink-2"
-          @click="goBack"
-        >
-          <ArrowLeft :size="12" />
-          返回上一步
-        </button>
+          <NFormItem label="验证码" path="code">
+            <NInput
+              ref="codeInput"
+              v-model:value="codeValue"
+              :maxlength="CODE_LEN"
+              placeholder="6 位数字 · 见 QQ 邮箱"
+              autocomplete="one-time-code"
+              :input-props="{ inputmode: 'numeric', pattern: '[0-9]*' }"
+              @keydown.enter="submitReset"
+            />
+          </NFormItem>
+
+          <NFormItem label="新密码" path="password">
+            <NInput
+              v-model:value="resetForm.password"
+              type="password"
+              show-password-on="click"
+              placeholder="8-64 位"
+              autocomplete="new-password"
+              @keydown.enter="submitReset"
+            />
+          </NFormItem>
+          <NFormItem label="确认新密码" path="confirm_password">
+            <NInput
+              v-model:value="resetForm.confirm_password"
+              type="password"
+              show-password-on="click"
+              placeholder="再次输入"
+              autocomplete="new-password"
+              @keydown.enter="submitReset"
+            />
+          </NFormItem>
+
+          <NButton
+            type="primary"
+            block
+            size="large"
+            :loading="submitting"
+            class="!font-bold"
+            @click="submitReset"
+          >
+            重置密码
+            <template #icon><CircleCheck :size="16" /></template>
+          </NButton>
+        </NForm>
+
+        <!-- 退路：重新发送（受同一个倒计时约束，关掉弹窗再打开也还在计时）与返回上一步 -->
+        <div class="mt-3 flex items-center justify-between gap-3">
+          <!-- 颜色用 tailwind 的 text-ink-3 类，**不写 var(--ink-3)**：
+               那支自定义属性只存在于 Tailwind 的命名空间里，var() 取不到、也不报错，
+               表现只是「颜色不对」（见 styles/tokens.css 那段说明）。 -->
+          <button
+            type="button"
+            class="text-xs text-ink-3 underline decoration-dotted underline-offset-2 hover:text-ink-2 disabled:no-underline disabled:opacity-60"
+            :disabled="countdown > 0 || sending"
+            @click="sendCode"
+          >
+            {{ countdown > 0 ? `${countdown} 秒后可重发` : '重新发送' }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 text-xs text-ink-3 underline decoration-dotted underline-offset-2 hover:text-ink-2"
+            @click="goBack"
+          >
+            <ArrowLeft :size="12" />
+            返回上一步
+          </button>
+        </div>
       </div>
-    </div>
+    </Transition>
   </NModal>
 </template>
