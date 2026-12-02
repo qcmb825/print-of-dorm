@@ -22,6 +22,7 @@ import {
   pickupCodeLabel,
   priceLabel,
   shortTime,
+  studentOrderStatusLabel,
 } from '@/utils/format'
 import { statusChanged } from '@/utils/orderList'
 import { confirmAction, notify } from '@/composables/feedback'
@@ -379,7 +380,7 @@ async function withdraw(order: Order): Promise<void> {
           <span class="readout">
             SUBMIT {{ shortTime(order.create_time) }}
           </span>
-          <StatusTag :status="order.status" />
+          <StatusTag :status="order.status" :label="studentOrderStatusLabel(order)" />
         </div>
 
         <div class="mt-1.5 flex flex-wrap items-end gap-x-5 gap-y-3">
@@ -488,6 +489,13 @@ async function withdraw(order: Order): Promise<void> {
           <span class="tech-label tech-label--cn text-ink-3">取件</span>
           <span v-if="site.pickup_place" class="ml-1.5">{{ site.pickup_place }}</span>
           <span v-if="site.pickup_hours"> · {{ site.pickup_hours }}</span>
+        </p>
+
+        <p
+          v-if="order.status === '待计费'"
+          class="spec mt-2.5 px-2.5 py-1.5 text-xs text-ink-2"
+        >
+          尚未开始打印，请等状态变为「可取件」后再来取件。
         </p>
 
         <!-- 预设服务那句话：学生看不到「自己下单时选了什么」会很没安全感，

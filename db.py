@@ -1152,990 +1152,1037 @@ def _migrate_relax_real_name_unique(cursor, current_version):
 
 
 
-def init_database():
-    """建立 / 升级数据表。
+def _prepare_schema_upgrade(cursor):
+    """读取版本、执行无版本安全闸，并在任何结构改动前完成备份与中断恢复。"""
+    cursor.execute('CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)')
+    row = cursor.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+    current_version = row['value'] if row is not None else None
+    # 单独存一份「这个库本来就没有版本记录」：本函数后面用了好几个同名的 row
+    # （PRAGMA 结果的推导式、迁移函数的返回值），留一个不会被覆盖的标记更稳。
+    fresh_database = row is None
+    if row is None:
+        # 真正要防的是这一种：表里躺着订单，版本记录却没了（schema_meta 被误删、
+        # 库文件被换过、DATABASE_PATH 指到了别的库）。这种时候再无条件 DROP，
+        # 就是一声不吭地把所有订单清空。宁可服务起不来，把决定权交回人手。
+        exists = cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orders'"
+        ).fetchone()
+        if exists is not None and cursor.execute('SELECT COUNT(*) FROM orders').fetchone()[0]:
+            logger.error('数据库里已有订单，却没有版本记录（schema_meta 里没有 schema_version）。')
+            logger.error('  为避免误删数据，服务已停止启动。数据库文件：%s', DATABASE_PATH)
+            logger.error('  这个库还要用，就自己确认一下它的结构并补上版本记录；')
+            logger.error('  确实要丢弃里面的旧数据，把文件备份后删掉再启动即可。')
+            sys.exit(1)
+        cursor.execute('DROP TABLE IF EXISTS orders')  # 老库没有版本记录，一次性清掉旧结构
 
-    这次账号体系改造按用户要求：旧订单不迁移。
-    判断看 schema_meta 里的 schema_version：
-      全新库（schema_meta 刚建出来，orders 表还不存在）才执行那句 DROP，实际是空动作；
-      已有标记就只做 CREATE IF NOT EXISTS，不再清空数据。
-    """
+    # ⚠️ 备份判据**必须在这里**求值：这一段之前只有 sqlite_master / PRAGMA 的
+    # 只读查询，之后整个 init_database 就开始真的动结构了（先 RENAME 中断恢复、
+    # 再一堆 ALTER、再建新表）。原先这一句被排在 order_files 补列（约在下面
+    # 一百多行之后）之后，于是"缺了 order_files.color_type 吗"这类判据在问的
+    # 时候已经被自己补好了 —— **恒假**；配上「唯一索引没建成时豁免版本落后」
+    # 那条，一个真的要加 7 列的库会被判成"没活干"，**零备份**直接 ALTER。
+    # 偷走的不是启动能力，是退路：那一步做坏了没有备份可换回来。
+    # 判据全部只读（_schema_work_pending 的 docstring 有清单），挪到这里安全。
+    pending_changes = [] if fresh_database else _schema_work_pending(cursor, current_version)
+    if pending_changes:
+        # cursor.connection.commit()：改动是先写日志再回放主文件的，事务没提交时
+        # 直接复制主文件可能拷到一个中间态，而备份的意义正是「能拿它换回来」。
+        cursor.connection.commit()
+        backup = backup_database_file()
+        logger.info('本轮启动要改数据库结构（%s），已先备份整库：%s',
+                    '、'.join(pending_changes[:6]) + ('…' if len(pending_changes) > 6 else ''),
+                    backup or '（库文件还不存在，无需备份）')
+
+    #    users 表重建迁移（v3→v4）的中断恢复，**必须排在下面那句
+    #    CREATE TABLE IF NOT EXISTS users 之前**：上次迁移若死在
+    #    「DROP TABLE users」与「RENAME users_new → users」之间，库里
+    #    users 不在、users_new 带着全部账号躺在那儿。不在这里先扶正的话，
+    #    CREATE IF NOT EXISTS 会先造出一张**空表**，随后
+    #    _migrate_release_unique_names 的结构检查看到「users 无 UNIQUE」
+    #    直接放行 —— 全部账号留在孤儿表里，而索引、迁移、版本号全在
+    #    空表上正常推进，日志一片正常。恢复本身只是把名字改回去（DDL，
+    #    无数据改动）；_schema_work_pending 里那条「users(中断恢复)」
+    #    保证这一步之前先有整库备份。
+    if (not _table_exists(cursor, 'users')
+            and _table_exists(cursor, 'users_new')):
+        logger.warning('检测到上次 users 表迁移中断（users 不在、users_new 在），先恢复再走正常流程')
+        cursor.execute('ALTER TABLE users_new RENAME TO users')
+    return current_version
+
+
+def _create_users_and_orders(cursor):
+    """建立账号与订单主表及基础索引，返回单号唯一索引是否建成。"""
+    # users 表的 DDL 里刻意不写 UNIQUE：唯一性靠下面那三个部分唯一索引来保证，
+    # 只有「还没注销」的账号参与判重。别处看到这张表没约束，不是漏写了。
+    # nickname 保留 COLLATE NOCASE，让「Tom」和「tom」在判重和登录查询里算同一个名字。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nickname TEXT NOT NULL COLLATE NOCASE,
+            real_name TEXT NOT NULL,
+            student_id TEXT NOT NULL,
+            dorm TEXT NOT NULL,
+            password_hash TEXT NOT NULL,
+            password_enc TEXT,
+            role TEXT NOT NULL DEFAULT 'user',
+            status TEXT NOT NULL DEFAULT 'active',
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_login TIMESTAMP,
+            session_epoch INTEGER NOT NULL DEFAULT 0,
+            qq TEXT
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            filename TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            color_type TEXT,
+            duplex TEXT,
+            remark TEXT,
+            status TEXT DEFAULT '待打印',
+            pickup_code TEXT,
+            claimed_by INTEGER,
+            claim_time TIMESTAMP,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            update_time TIMESTAMP,
+            price REAL,
+            priced_by INTEGER,
+            price_time TIMESTAMP,
+            preset_id INTEGER,
+            preset_content TEXT,
+            preset_group_id INTEGER,
+            copies INTEGER,
+            paper_type_id INTEGER,
+            paper_name TEXT,
+            paper_remark TEXT,
+            claim_alert_time TIMESTAMP,
+            ready_notify_time TIMESTAMP,
+            source TEXT NOT NULL DEFAULT 'web',
+            est_price REAL,
+            est_pages INTEGER,
+            -- v25：进入「可取件」的时刻。超期归档（archiver.py）按它算天数；
+            -- 不能拿 update_time 代替 —— 那列会被任何一次改状态/改金额刷掉。
+            ready_at TIMESTAMP,
+            -- v26：打印机下发凭证（printer_worker.py 写，语义见下面补列那段的注释）。
+            print_job_id TEXT,
+            print_sent_time TIMESTAMP,
+            print_error TEXT
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_orders_claimed ON orders(claimed_by)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)')
+    # idx_orders_preset_group 刻意不写在这一段里 —— 这一段整体跑在下面「补列」之前，
+    # 老库的 orders 表那时还没有 preset_group_id，建索引会当场报
+    # no such column: preset_group_id，启动直接挂；而全新库因为上面那句
+    # CREATE TABLE 就带上了这一列，在这儿建是成功的。
+    # 于是「全新库一切正常、老库一升级就起不来」—— 测试脚本每次都重建临时库，
+    # 恰好永远走全新库那条路，最需要测的升级路径反而一次都没跑到。
+    # 所以它在下面补完 preset_group_id 那一列之后才建。
+    # 「还没计费的单」是每次开台都要查一遍的队列，单独建个索引。
+    # 写成部分索引：只盖住待计费的那些行，表里堆到几万条订单以后它依然很小。
+    # 值取自 ST_UNPRICED 而不是手打的字符串，改常量时这里跟着一起变。
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_orders_unpriced ON orders(status) '
+        "WHERE status = '%s'" % ST_UNPRICED
+    )
+    # 单号得唯一：两个人拿到同一个码，打印员就会把件取错。
+    # 只对「还没取件」的单子判重，历史单子不参与 —— 老数据里万一已经存在重复值，
+    # 也不该因为建不上索引就让整个服务起不来，所以这里建失败只记一条 error。
+    #
+    # 「已取件」在这里只能拼成字面量，不能用 ? 占位：
+    # 部分索引的 WHERE 里不允许带参数，写 ? 会直接抛
+    # parameters prohibited in partial index WHERE clauses，启动就挂。
+    # 值还是取自 ST_DONE，不是手打的字符串，改常量时这里跟着一起变。
+    live_index_sql = (
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_pickup_live '
+        "ON orders(pickup_code) WHERE status <> '%s' AND pickup_code IS NOT NULL" % ST_DONE
+    )
+    _pickup_index_ok = True
+    try:
+        cursor.execute(live_index_sql)
+    except sqlite3.IntegrityError:
+        _pickup_index_ok = False
+        #    把「索引被按住」记进 schema_meta：版本号因此不推进时，
+        #    _schema_work_pending 靠这个标记把「版本落后」从备份判据里豁免，
+        #    不然存量重复清完之前每重启一次就多一份整库备份。
+        cursor.execute("INSERT OR REPLACE INTO schema_meta (key, value) "
+                       "VALUES ('unique_index_pending', '1')")
+        logger.error('单号唯一索引没建成：还没取件的订单里存在重复的单号，'
+                     '请先处理这些重复数据；本次仍会继续启动，但单号暂时不能保证唯一')
+        logger.error('!!! 迁移未完成：单号唯一索引未建成，版本号不会推进，下次启动仍会重试 !!!')
+    return _pickup_index_ok
+
+
+def _ensure_order_files_schema(cursor):
+    """建立订单文件表并补齐逐份打印参数快照。"""
+    # v23：一单多文件。清单以这张表为准，orders.filename / file_path
+    # 退化成「第一份文件」的冗余快照（见版本注释）。
+    #
+    # 不建外键：全仓的 orders 关联（order_logs / tickets…）都没有 FK，
+    # 而撤回订单是「先删库、再删文件」，顺序一乱外键就会把删除挡回来 ——
+    # 那时候报的是 IntegrityError，看着像数据损坏，其实是约束在替我们挡路。
+    # 也不给 order_id 建唯一索引：一单本来就要有多行。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS order_files (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL,
+            filename TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            size INTEGER,
+            pages INTEGER,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            color_type TEXT,
+            duplex TEXT,
+            copies INTEGER,
+            price_item_id INTEGER,
+            price_item_name TEXT,
+            paper_name TEXT,
+            paper_remark TEXT
+        )
+    ''')
+    # v24：**每份文件自己的打印参数**。以前「一单多文件」是「参数相同的几份合到
+    # 一单」，参数不同就自动拆成几张单、给几个单号；学生一次交 5 份作业，
+    # 里面有两份要彩色，就得拿两个单号去柜台报两次。
+    #
+    # 现在一份文件可以带自己的档位 / 单双面 / 份数，这些列就是那几项的快照。
+    # 三条纪律，改读法的人必须知道：
+    #   ① **NULL 是有意义的**，表示「这一份沿用订单级的值」。v24 之前的老单、
+    #      以及「整单一套参数」的新单，这些列都会是 NULL —— 读的时候先看本行，
+    #      为空再回落到 orders 上对应的列，**不要当成「没选」**。
+    #   ② 单价/纸张名同样抄快照（price_item_name / paper_name / paper_remark），
+    #      理由与 orders 上那几列一样：三个月后管理员改了价目表，这一单当时
+    #      用什么纸、按什么名目算的钱，不能跟着变。
+    #   ③ 订单级的 orders.copies 现在写「总份数」（Σ 每份份数），
+    #      orders.duplex 在混合时写 config.DUPLEX_MIXED（'mixed'）——
+    #      老单与单一参数的单不受影响，展示层按这两个提示走。
+    order_file_columns = {row[1] for row in
+                          cursor.execute('PRAGMA table_info(order_files)').fetchall()}
+    for column, ddl in (
+            ('color_type', 'TEXT'),
+            ('duplex', 'TEXT'),
+            ('copies', 'INTEGER'),
+            ('price_item_id', 'INTEGER'),
+            ('price_item_name', 'TEXT'),
+            ('paper_name', 'TEXT'),
+            ('paper_remark', 'TEXT')):
+        if column not in order_file_columns:
+            cursor.execute('ALTER TABLE order_files ADD COLUMN %s %s' % (column, ddl))
+    # 取「某一单有哪些文件」是详情 / 下载 / 撤回 / 配额四条路上的必查，
+    # 而这张表会随文件数线性增长（订单数 × 平均 1~3 行），索引不能省。
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_order_files_order ON order_files(order_id)'
+    )
+
+
+def _ensure_user_columns(cursor):
+    """补齐账号列，并仅在首次加入 QQ 列时迁移旧联系方式。"""
+    # 这轮新增联系方式，给已有的 users 表补两列。
+    # CREATE TABLE IF NOT EXISTS 对已存在的表没有任何改动，老库只能靠 ALTER TABLE；
+    # 先用 PRAGMA 查一下现有的列，保证重复执行也安全（幂等）。
+    user_columns = {row[1] for row in cursor.execute('PRAGMA table_info(users)').fetchall()}
+    if 'contact_type' not in user_columns:
+        cursor.execute('ALTER TABLE users ADD COLUMN contact_type TEXT')
+    if 'contact' not in user_columns:
+        cursor.execute('ALTER TABLE users ADD COLUMN contact TEXT')
+
+    # 收款码文件名。空值 = 这个人还没传过，别处一律当成「没有」处理，
+    # 不要回落到某个共用的默认文件名 —— 那会让「他没传」和
+    # 「他传了一张我们找不到的图」变成同一件事。
+    if 'pay_qr_file' not in user_columns:
+        cursor.execute('ALTER TABLE users ADD COLUMN pay_qr_file TEXT')
+
+    # 会话吊销用：会话里存一份登录时的 epoch，改密码/登出时 +1，
+    # 对不上就让旧 Cookie 失效。幂等补列，跟 contact_type 同一套路。
+    if 'session_epoch' not in user_columns:
+        cursor.execute('ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0')
+
+    # QQ 号（必填，取件邮件提醒的收件来源）。语义见文件顶部 v13 -> v14 那段。
+    # 这里**不能**写 NOT NULL：SQLite 的 ADD COLUMN 加一个 NOT NULL 列时，
+    # 必须同时给出非空 DEFAULT，否则当场报 "Cannot add a NOT NULL column with
+    # default value NULL"，老库直接起不来。就算给个 DEFAULT '' 也是错的 ——
+    # 那等于宣称全站老用户都填过 QQ（值是空串），补填提示就再也不会弹，
+    # 而取件邮件会一封都发不出去。"必填"这条约束由接口和前端负责，
+    # 库里只管「有没有值」，空串/空值一律当「还没填」。
+    qq_column_added = False
+    if 'qq' not in user_columns:
+        cursor.execute('ALTER TABLE users ADD COLUMN qq TEXT')
+        qq_column_added = True
+
+    # 只在新加这一列的那次启动里搬一次：老库里的 QQ 号原本躺在
+    # (contact_type='qq', contact) 里，不搬过去就等于把老用户的提醒悄悄关掉了。
+    # 限定 contact_type='qq'，所以这条搬的是**已有的 QQ 号**，不是我们编的 ——
+    # 填微信/邮箱的行照旧留空，让前端弹补填提示，别拿微信号去拼一个假邮箱。
+    # 再带一条 TRIM(contact) <> '' 把当年存进去的空串挡掉（空串搬过来
+    # 看着像「填了」，会把必填校验和补填提示一起骗过去）。
+    if qq_column_added:
+        moved = cursor.execute(
+            "UPDATE users SET qq = contact "
+            "WHERE contact_type = 'qq' AND contact IS NOT NULL AND TRIM(contact) <> ''"
+        ).rowcount
+        if moved:
+            logger.info('迁移：把 %s 个老账号的 QQ 号从「联系方式」搬到新的 QQ 号字段', moved)
+
+
+def _ensure_order_columns(cursor):
+    """补齐订单列，再建立依赖新列的索引。"""
+    # 计费三列，同一个套路：全新库靠上面的 CREATE TABLE 就带上了，
+    # 老库这里补。price 存的是「元」，最多两位小数，可空 ——
+    # 可空是有意义的：历史订单（这列还不存在的时候下的单）永远补不出一个合理金额，
+    # 与其编一个 0，不如让「没计过费」这件事在数据里能看出来。
+    order_columns = {row[1] for row in cursor.execute('PRAGMA table_info(orders)').fetchall()}
+    if 'price' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN price REAL')
+    if 'priced_by' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN priced_by INTEGER')
+    if 'price_time' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN price_time TIMESTAMP')
+
+    # 预设打印服务与打印选项这六列，还是同一个套路。
+    #
+    # preset_content / paper_name / paper_remark 存的是**下单当时的文本快照**。
+    # 订单里明明已经有 preset_id 和 paper_type_id 了，为什么还要再抄一份字？
+    # 因为预设和纸张都是管理员随时能改名、改内容、停用的，
+    # 只存 id 的话，三个月前那一单的「打印要求」会跟着今天的管理操作一起变 ——
+    # 打印员照着被改过的要求去核对一份早就打完的活，谁也说不清当时要的是什么。
+    # 同理，纸张被删掉之后，老订单里那句「是什么纸」还得读得出来。
+    #
+    # copies 可空是有意的，不给老订单补默认值 1：
+    # 那些单子下的时候还没「份数」这个东西，库里没有这个事实。
+    # 补一个 1 出来，界面就会显示「1 份」，而我们分不清这是学生真的选了一份、
+    # 还是我们替他猜的。空着，读的地方一律把 NULL 说成「未指定」。
+    if 'preset_id' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN preset_id INTEGER')
+    if 'preset_content' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN preset_content TEXT')
+    if 'copies' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN copies INTEGER')
+    if 'paper_type_id' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN paper_type_id INTEGER')
+    if 'paper_name' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN paper_name TEXT')
+    if 'paper_remark' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN paper_remark TEXT')
+
+    # 未接单提醒的发信凭证。只有一个状态位的作用：
+    # NULL = 还没提醒过，非 NULL = 已经在那个时刻提醒过了（谁先改成功谁负责发）。
+    # 它不参与任何业务判断，纯粹是给 notifier 用的「抢占锁」——
+    # 之所以放进数据库而不是记在内存里，是因为这台机器上同时跑着两个实例
+    # 是这个项目的历史常态，而内存里的标记第二个进程根本看不见，
+    # 结果就是同一笔单被提醒两遍。详见 notifier.py 的模块注释。
+    if 'claim_alert_time' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN claim_alert_time TIMESTAMP')
+
+    # 可取件提醒的发信凭证，用法和上一列一模一样（NULL = 还没提醒过，
+    # 谁先把 NULL 改成时间戳谁负责发信）。
+    # 和 claim_alert_time 分成两列而不是共用一列：两封信的收件人、
+    # 触发条件、失败退避策略都不一样，挤在一列里的话，
+    # 「未接单提醒发过了」会连带把「可取件提醒」判成已发送 ——
+    # 学生永远收不到单号，而日志上看不出任何异常。
+    if 'ready_notify_time' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN ready_notify_time TIMESTAMP')
+
+    # 管理员归类的目标预设。语义见文件顶部 v11 -> v12 那段：
+    # 它和 preset_id 是两件事，读的时候用 COALESCE 合起来当分组键。
+    if 'preset_group_id' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN preset_group_id INTEGER')
+
+    # 这一单从哪条路下的（web / bot）。默认值给 'web' 而不是留空：
+    # 这个功能上线之前的订单全是网页端和机器人在用，而留空意味着
+    # 「不知道」，读的地方就得多一个「空串算哪一边」的分支 ——
+    # 而那个分支没有正确答案，只能猜。历史里的机器人单由下面
+    # _migrate_bot_remark_cleanup 按那句占位备注认出来（能认多少认多少）。
+    if 'source' not in order_columns:
+        cursor.execute(
+            "ALTER TABLE orders ADD COLUMN source TEXT NOT NULL DEFAULT 'web'")
+
+    # 下单时算出来的预估价与它依据的页数。**可空**，含义是「没估过」：
+    # 预设单没有文件、页数读不出来的格式、或者那时候还没这个功能 ——
+    # 这三种都补不出一个合理数字，编一个 0 出来只会让界面显示「预估 ¥0.00」，
+    # 而学生看到 0 元比看不到价格更糟。
+    if 'est_price' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN est_price REAL')
+    if 'est_pages' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN est_pages INTEGER')
+
+    # v20：这一单选的是价目表上的哪一行（+ 那一刻的文本快照）。
+    # 快照抄的是「纸张 · 类型」整句，与 preset_content / paper_name 同一个道理：
+    # 管理员随时能改价目表、停用、删除，只存 id 的话，三个月前那一单
+    # 「当时按什么价打的」就跟着今天的改动一起变了。
+    if 'price_item_id' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN price_item_id INTEGER')
+    if 'price_item_name' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN price_item_name TEXT')
+    order_columns.update(('source', 'est_price', 'est_pages',
+                          'price_item_id', 'price_item_name'))
+
+    # v25：这一单**什么时候变成「可取件」**的。取件超期归档（archiver.py）
+    # 拿它算天数 —— 不能拿 update_time：那列被任何一次改状态、改金额刷过，
+    # 而「摆了几天没人取」只该从那一次进入可取件算起。
+    if 'ready_at' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN ready_at TIMESTAMP')
+    order_columns.add('ready_at')
+
+    # v26：打印机下发的三列凭证（printer_worker.py 写）。
+    #   print_sent_time —— 这张单**被送进过打印机**的时刻，同时是防重复下发的判据：
+    #   它非空且没有 print_error 时，再下发就要操作人明确确认「重打」。
+    #   print_error    —— 上一次下发的失败原因；非空 = 人工该来看看。
+    #   两者**必须分列**而不是共用一列：「成功过之后又失败了」是常态
+    #   （重打时打印机没纸），只用一列的话，失败会把「成功过」的事实抹掉，
+    #   防重复的判据就永远分不出「从没送出去过」和「送出去过但这次没成」。
+    #   print_job_id   —— 打印机返回的任务号（raw9100 拿不到，留空）：
+    #   卡纸/缺纸时对照打印机面板上的作业号，这是唯一的钥匙。
+    if 'print_job_id' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN print_job_id TEXT')
+    if 'print_sent_time' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN print_sent_time TIMESTAMP')
+    if 'print_error' not in order_columns:
+        cursor.execute('ALTER TABLE orders ADD COLUMN print_error TEXT')
+    order_columns.update(('print_job_id', 'print_sent_time', 'print_error'))
+
+    # ⚠️ paper_types 的补列**不能写在这儿**：这张表是下面一百多行才
+    # CREATE TABLE IF NOT EXISTS 的，排在这一段就是「对着还不存在的表 ALTER」——
+    # 全新库当场报 no such table: paper_types、init_database 直接挂，
+    # 而老库反而没事（表早就在了）。这与 v12「索引建在补列之前」、
+    # v16「ALTER 在建表之前」是同一类坑，只是方向反过来。
+    # 它的补列见下面 paper_types 建表之后那段。
+
+    # 按服务分组筛选走的是 COALESCE(preset_group_id, preset_id)，
+    # 索引只能挂在其中一个列上，所以建在 preset_group_id 上 ——
+    # 它是分类时可写、也是绝大多数单子为空的那一列。
+    # 必须排在上面那句 ALTER 之后，原因见前面 idx_orders_status 那段的注释：
+    # 老库的这一列是到这儿才出现的，建索引放早了就是「老库一升级就起不来」。
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_orders_preset_group ON orders(preset_group_id)'
+    )
+
+
+def _migrate_user_indexes(cursor, current_version):
+    """重建老用户表并建立部分索引，返回 QQ 唯一索引是否建成。"""
+    # 补列必须在重建表之前：重建时要连这两列一起拷过去，
+    # 老库里要是还没这两列，拷贝那一步会直接报「no such column」。
+    _migrate_release_unique_names(cursor, current_version)
+
+    # 姓名索引的去唯一化必须排在下面建索引之前。
+    # 反过来的话会先建出（或跳过）索引、再把它 DROP 掉，
+    # 结果是这一次启动没索引，下次重启才补回来。
+    _migrate_relax_real_name_unique(cursor, current_version)
+
+    # 判重只对「还没注销」的账号生效，注销的把那几个名字让出来。
+    # 条件写成 status <> 'closed' 而不是 status = 'active'：
+    # 被临时禁用的账号名字当然也算数（人还在，只是暂时进不来）。
+    #
+    # 顺带一个值得记下来的副作用：昵称和学号这两个索引把「注销之后不能恢复」
+    # 在数据库这一层也守住了。因为名字已经让给别人用了，谁要是绕过接口
+    # 直接 UPDATE 把某个注销账号改回 active，就会撞上唯一索引而失败。
+    # 代码里的判断是给人看的，索引是给「代码忘了判断」兜底的。
+    cursor.execute('''
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_nickname_live
+            ON users(nickname) WHERE status <> 'closed'
+    ''')
+    # 姓名刻意不建唯一索引。接入全校名单后，「同名的两个人」是常态而不是异常，
+    # 唯一索引会把第二个同名的人直接挡在注册之外。
+    # 仍然建普通部分索引：判重和查列表都会按姓名过一遍，走索引比全表扫描便宜。
+    cursor.execute('''
+        CREATE INDEX IF NOT EXISTS idx_users_real_name_live
+            ON users(real_name) WHERE status <> 'closed'
+    ''')
+    cursor.execute('''
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_student_id_live
+            ON users(student_id) WHERE status <> 'closed'
+    ''')
+    # QQ 号是机器人的身份凭证（bot 按发送者的 QQ 号找账号），一个 QQ
+    # 至多对应一个还在用的账号 —— 同上，约束落在数据库这一层。
+    # 部分索引的两层条件各有含义：
+    #   qq <> '' —— v13 之前的存量账号这列是空串，「都是空」不算冲突；
+    #   status <> 'closed' —— 注销的账号让出 QQ 号，主人换个账号还能绑回来。
+    # 建失败（存量里已有重复）只记 error 不崩，与单号索引同一待遇：
+    # 接口层的判重（注册 / 改资料）照常挡住新的重复，存量重复由运维清完
+    # 之后下次启动自动补上；bot 侧按 QQ 找账号时遇到多行也会明确拒绝。
+    _qq_index_ok = True
+    try:
+        cursor.execute('''
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_qq_live
+                ON users(qq) WHERE qq <> '' AND status <> 'closed'
+        ''')
+    except sqlite3.IntegrityError:
+        _qq_index_ok = False
+        #    与单号索引同一个标记（见那边）：版本号被按住时豁免「版本落后」
+        #    触发的整库备份，别让每次重启都白多一个 .bak。
+        cursor.execute("INSERT OR REPLACE INTO schema_meta (key, value) "
+                       "VALUES ('unique_index_pending', '1')")
+        logger.error('QQ 号唯一索引没建成：还有用中的账号共用同一个 QQ 号，'
+                     '请先在账号管理里核对并改掉；本次仍会继续启动，'
+                     '但「按 QQ 找账号」暂时不能保证唯一')
+        logger.error('!!! 迁移未完成：QQ 号唯一索引未建成，版本号不会推进，下次启动仍会重试 !!!')
+    return _qq_index_ok
+
+
+def _ensure_community_schema(cursor):
+    """建立工单、身份审核、公告和订单留痕结构。"""
+    # 工单（站内信）：tickets 是会话，ticket_messages 是会话里的消息。
+    # user_read_time / admin_read_time 分别记录双方最后一次已读的时刻，
+    # 未读数就是对方发的、且比我上次已读更晚的消息条数，天然支持多个管理员一起处理。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS tickets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            subject TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            last_reply_by INTEGER,
+            user_read_time TIMESTAMP,
+            admin_read_time TIMESTAMP,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS ticket_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ticket_id INTEGER NOT NULL,
+            sender_id INTEGER NOT NULL,
+            sender_role TEXT NOT NULL,
+            body TEXT NOT NULL,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets(user_id)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_ticket_msgs ON ticket_messages(ticket_id)')
+
+    # 身份审核申请：学号不在名单上时的人工通道。
+    #
+    # 为什么不复用 tickets —— 工单是「已经登录进来的人和管理员对话」，
+    # 而申请恰恰是**还没有账号的人**提的，user_id 这一列根本填不出来。
+    # 硬塞进 tickets 就得把 NOT NULL 去掉，之后每个查工单的地方
+    # 都要多问一句「这条有没有主人」，把两个不相干的场景缠在一起。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS audit_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id TEXT NOT NULL,
+            real_name TEXT NOT NULL,
+            contact_type TEXT NOT NULL,
+            contact TEXT NOT NULL,
+            note TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            review_note TEXT,
+            reviewed_by INTEGER,
+            review_time TIMESTAMP,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    # 一个学号只留一条申请。约束写在数据库这一层而不是只靠接口里查一遍：
+    # 「同一个学号反复提交」在索引这一层就不可能发生，接口哪次忘了判断也捅不穿。
+    # 副作用是驳回后不能重申 —— 这是有意的，想让同一个人再申请，
+    # 管理员直接把那条改成「已通过」即可，不需要真的重新走一遍流程。
+    cursor.execute('''
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_student_id
+            ON audit_requests(student_id)
+    ''')
+    cursor.execute('''
+        CREATE INDEX IF NOT EXISTS idx_audit_status ON audit_requests(status)
+    ''')
+
+    # 公告：同一时间只有一条 is_active=1，历史公告留着方便编辑或回滚。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS announcements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            content TEXT NOT NULL,
+            font_family TEXT NOT NULL DEFAULT 'system',
+            font_size INTEGER NOT NULL DEFAULT 15,
+            font_color TEXT NOT NULL DEFAULT '#1f2328',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_by INTEGER,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+
+    # 订单操作留痕：一条订单发生过什么、谁做的、从什么变成什么。
+    #
+    # 为什么不塞进 tickets —— 工单是**双向对话**（学生和管理员一来一回），
+    # 而留痕是单向的流水，没有「谁在跟谁说话」这回事，也没人会去回它。
+    # 混在一张表里，查工单的地方都要多问一句「这条是不是自动记的」。
+    #
+    # 为什么不复用 security 的日志文件 —— 那是文本日志，按天滚动、
+    # 会被清理，而且靠正则去解析它才能拼出一单的历史，改一行日志格式就全断了。
+    # 订单详情页要的是「稳定可查」，所以它得进库。
+    #
+    # actor_role 存的是动作发生当时的角色，不是外键 —— 见 log_order_event 的说明。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS order_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL,
+            actor_id INTEGER,
+            actor_role TEXT,
+            action TEXT NOT NULL,
+            detail TEXT,
+            to_status TEXT,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    # v15 -> v16 补列：老库的 order_logs 没有 to_status（全新库上面建表就带着它了）。
+    # ⚠️ 位置必须在**建表语句之后**：这段代码比补齐表跑得早，ALTER 时会报
+    # ambiguous「no such table: order_logs」—— 和 v12 那次「索引建在补列之前」同源，
+    # 都是「先用了后出现的结构」。测试（test_history.py 全新库路径）当场抓到过一次。
+    log_columns = {row[1] for row in cursor.execute('PRAGMA table_info(order_logs)').fetchall()}
+    if 'to_status' not in log_columns:
+        cursor.execute('ALTER TABLE order_logs ADD COLUMN to_status TEXT')
+    # 详情页永远是「按订单号取这几条」，所以索引直接建在 order_id 上。
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_order_logs_order ON order_logs(order_id)')
+    # 历史记录页按时间倒序翻页（并可限定时间范围），给它一条时间索引。
+    # create_time 是这张表**本来就有**的列，所以这里建索引不存在
+    # 「索引建在补列之前」那个坑（见 idx_orders_preset_group 的注释）。
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_order_logs_time ON order_logs(create_time)')
+
+
+def _ensure_print_options_schema(cursor):
+    """建立打印预设、纸张、偏好、价目与站点资产结构。"""
+    # 预设打印服务：管理员维护的「一条服务」，学生下单时可以挑一条套用。
+    #
+    # v22 起它不再只是「一段描述」，而是**一份服务**：正文之外还可以带
+    #   ① doc_file / doc_name —— 一份标准文档，学生能在线看（只看、不给下载）；
+    #   ② price_item_id —— 绑一条价目项（这条服务用什么纸、什么工艺）；
+    #   ③ preset_price —— 这条服务的定价（元/份），填了就不再按页数公式估。
+    # 加这三样是因为「预设」原先只能描述要求，价格和纸还得学生自己再选一遍 ——
+    # 而一条服务本来就说清了「这份东西怎么打、多少钱」，再让学生选一次
+    # 只会出现「选的服务是胶装、纸却选了相纸」这种自相矛盾的组合。
+    #
+    # 要停用一种预设就 is_active = 0，不删 —— 老订单里存的虽然是文本快照，
+    # 列表页还按 preset_id 反查它是不是还在，删掉只会让那一列永远显示「预设已删除」，
+    # 而停用还能说清「这条停用了」。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS print_presets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            content TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_by INTEGER,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            doc_file TEXT,
+            doc_name TEXT,
+            price_item_id INTEGER,
+            preset_price REAL
+        )
+    ''')
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_print_presets_active ON print_presets(is_active)'
+    )
+    # v22 的四列（老库补列）。
+    # ⚠️ **必须排在上面那句 CREATE TABLE 之后** —— 全新库的建表语句里已经带着
+    # 这四列，老库才需要 ALTER。挪到文件前面那段通用补列区里，全新库会对着
+    # 还不存在的表 ALTER，init_database 当场挂 ——
+    # 这是 v19（paper_types）、v20（user_prefs）、v21 各踩过一次的那个坑，
+    # 而所有回归脚本跑的都是全新库，发现不了。判据：跑 check_old_db_upgrade.py。
+    preset_columns = {row[1] for row in
+                      cursor.execute('PRAGMA table_info(print_presets)').fetchall()}
+    if 'doc_file' not in preset_columns:
+        cursor.execute('ALTER TABLE print_presets ADD COLUMN doc_file TEXT')
+    if 'doc_name' not in preset_columns:
+        cursor.execute('ALTER TABLE print_presets ADD COLUMN doc_name TEXT')
+    if 'price_item_id' not in preset_columns:
+        cursor.execute('ALTER TABLE print_presets ADD COLUMN price_item_id INTEGER')
+    if 'preset_price' not in preset_columns:
+        cursor.execute('ALTER TABLE print_presets ADD COLUMN preset_price REAL')
+
+    # 纸张类型：管理员自己加（A4 / A3 / 16K / 相纸……），不写死在代码里。
+    #
+    # name 带 COLLATE NOCASE：'A4' 和 'a4' 是同一张纸，让它们同时存在的话，
+    # 打印员点开列表会看到两个看起来一模一样的选项，只能靠猜哪个是哪个。
+    # 重复判在**应用层**（新建/改名时查一遍，包括已停用的），不建唯一索引 ——
+    # 唯一索引会连已停用的记录一起挡住，于是「删了再建」和「停用了再建同名」
+    # 都会失败，报出来的还是数据库层的 IntegrityError，用户完全看不懂。
+    # 顺带一提，这里也不能用部分唯一索引：WHERE 里要写 is_active = 1，
+    # 那表达出来的意思是「停用的可以叫同一个名字」，
+    # 而我们要的恰恰是「名字整表唯一，跟启停无关」。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS paper_types (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL COLLATE NOCASE,
+            remark TEXT,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_by INTEGER,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            price_delta REAL NOT NULL DEFAULT 0
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_paper_types_active ON paper_types(is_active)')
+
+    # v19：纸张类型的每页加价（A3 比 A4 贵就靠它）。
+    # **必须排在上面那句 CREATE TABLE 之后** —— 放在文件前面的补列区里，
+    # 全新库会对着还不存在的表 ALTER，init_database 当场挂掉（本轮真踩了一次）。
+    # 默认 0 = 不加价，所以老库补完这一列之后，价格与升级前完全一致。
+    paper_columns = {row[1] for row in
+                     cursor.execute('PRAGMA table_info(paper_types)').fetchall()}
+    if 'price_delta' not in paper_columns:
+        cursor.execute(
+            'ALTER TABLE paper_types ADD COLUMN price_delta REAL NOT NULL DEFAULT 0')
+
+    # ---- v18：用户偏好（一对一挂在 users 上）----
+    # 为什么单独一张表而不是往 users 上加列：偏好会长（通知开关、免打扰、默认参数、
+    # 显示偏好…），塞进 users 会让「账号」这张核心表越来越像杂物间；
+    # 而偏好天然可缺省 —— 没有行就是全默认，读取侧不必区分「没设过」和「设成默认」。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS user_prefs (
+            user_id INTEGER PRIMARY KEY,
+            notify_qq INTEGER NOT NULL DEFAULT 1,
+            notify_mail INTEGER NOT NULL DEFAULT 1,
+            quiet_from TEXT,
+            quiet_to TEXT,
+            default_color TEXT,
+            default_duplex TEXT,
+            default_copies INTEGER,
+            default_paper_type_id INTEGER,
+            default_price_item_id INTEGER,
+            bot_hint_clicks INTEGER NOT NULL DEFAULT 0,
+            hide_done_orders INTEGER NOT NULL DEFAULT 0,
+            card_replies INTEGER NOT NULL DEFAULT 1,
+            orders_page_size INTEGER,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+
+    # ---- v19：自动计价规则（全站一份，只有 id = 1 这一行）----
+    # 为什么是表而不是 .env 里的常量：这套系数是**业务参数**，业主要能自己改，
+    # 而且改完要立刻生效 —— 改 .env 意味着「上服务器改文件 + 重启」，
+    # 那不是「管理员可以调整」，那是一次部署。
+    # 只有一行（id 固定为 1，用 UPSERT 写）：这份规则是全局的，
+    # 没有「每个管理员一份」的语义，允许插第二行只会多出一个说不清的状态 ——
+    # 到底哪一行算数？所以主键写死 1，读的时候也只读 1。
+    #
+    # 存 REAL 而不是「分」的整数：和 orders.price 同一套口径（元、两位小数），
+    # 中间多一次换算就多一处可能对不上的地方。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS price_rules (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            enabled INTEGER NOT NULL DEFAULT 1,
+            base_fee REAL NOT NULL DEFAULT 0,
+            min_price REAL NOT NULL DEFAULT 0,
+            notes TEXT,
+            updated_by INTEGER,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+
+    # ---- v20：价目表（一条 = 价目表上的一行）----
+    # 「纸张 + 类型 + 单面价 + 双面价 + 备注」捆成**一条**，学生下单时直接选它。
+    # 为什么不像 v19 那样分开成「纸张表 + 四档单价 + 纸张加价」：
+    # 那是"先选纸、再选颜色单双面"的算法，而真实价目表根本不是那样算的 ——
+    # A4 70g 的黑白 0.09、6寸相纸的彩色 1.0，**同一种纸配不同工艺是各自定价的**，
+    # 用「基价 + 加价」去逼近只会得到一个谁也说不清的近似值
+    # （业主给的那张价目表里，双面价甚至不是单面价的固定比例，还有整档「不支持双面」）。
+    #
+    # color 单独留一列（black / color）而不是从 kind 文本里猜：orders.color_type
+    # 是既有列，订单台、邮件、数据卡、看板都在用它；让价目项直接给出这个枚举，
+    # 那些展示链路就一行都不用改。
+    # price_double 可空 = **不支持双面**（相纸那一档就是这样）——下单时双面选项
+    # 会消失，而不是"选了才发现不行"。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS price_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            paper TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            color TEXT NOT NULL DEFAULT 'black',
+            price_single REAL NOT NULL,
+            price_double REAL,
+            note TEXT,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_by INTEGER,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_price_items_active ON price_items(is_active)')
+
+    # v20：用户偏好里的「默认纸张」换成「默认价目项」（纸张并进了价目表）。
+    # 老列 default_paper_type_id **保留不动**：它存的是纸张 id，而价目项是另一张表，
+    # 拿旧值去当价目项 id 会指到一条完全不相干的条目上（比清空更糟）。
+    # 读的地方一律只读新列，老列就此退役。
+    # ⚠️ 这一段**必须排在上面那句 CREATE TABLE user_prefs 之后** ——
+    # 放在前面的通用补列区里，全新库会对着还不存在的表 ALTER，
+    # init_database 当场挂（本轮又踩了一次：paper_types 那次是同一个坑）。
+    pref_columns = {row[1] for row in
+                    cursor.execute('PRAGMA table_info(user_prefs)').fetchall()}
+    if 'default_price_item_id' not in pref_columns:
+        cursor.execute('ALTER TABLE user_prefs ADD COLUMN default_price_item_id INTEGER')
+    # v21：QQ 机器人引导被点掉几次（点满就永久收起）。
+    # ⚠️ 同样必须排在**建表之后**（这一轮 user_prefs 与 paper_types 各栽过一次）。
+    if 'bot_hint_clicks' not in pref_columns:
+        cursor.execute(
+            'ALTER TABLE user_prefs ADD COLUMN bot_hint_clicks INTEGER NOT NULL DEFAULT 0')
+
+    # ---- v21：全站资产（QQ 机器人二维码 + v23 起的取件地点/时间）----
+    # 单行表（主键写死 1）：这张表表达的是「这个站点的一件事是什么」，
+    # 没有「多条」的语义。允许插第二行只会多出一个说不清的状态 —— 到底哪一行算数？
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS site_assets (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            bot_qr_file TEXT,
+            pickup_place TEXT,
+            pickup_hours TEXT,
+            updated_by INTEGER,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+
+    # v23 补列。**必须排在上面那句 CREATE 之后**（v19/v20/v21 各踩过一次的那个坑：
+    # 对全新库的表 ALTER 一个建表语句里已经带着的列，init_database 当场挂，
+    # 而所有回归脚本跑的都是全新库，发现不了）。判据：check_old_db_upgrade.py。
+    asset_columns = {row[1] for row in
+                     cursor.execute('PRAGMA table_info(site_assets)').fetchall()}
+    if 'pickup_place' not in asset_columns:
+        cursor.execute('ALTER TABLE site_assets ADD COLUMN pickup_place TEXT')
+    if 'pickup_hours' not in asset_columns:
+        cursor.execute('ALTER TABLE site_assets ADD COLUMN pickup_hours TEXT')
+
+
+def _ensure_recovery_and_printer_schema(cursor):
+    """建立密码找回、打印机与逐台下发明细结构。"""
+    # ---- v24：密码找回（QQ 邮箱验证码）----
+    # 为什么要单独一张表、而不是往 users 上加两列：
+    #   ① 一次找回是**一条有生命周期的事件**（发了什么码、试了几次、用掉没有、
+    #      什么时候过期），而 users 那一行只该放「当前状态」；
+    #   ② 失败/过期/被换新的那些记录要留着给安全审计看，放 users 上会被覆盖掉；
+    #   ③ 一个账号可以有多次找回（上次没收到、重新发一次），一对多只能在独立表里。
+    # 只存**哈希**：验证码只有 6 位，明文落库等于「拿到库就能重置任何人的密码」。
+    # attempts 计错误次数（到上限这条记录作废，必须重新申请）—— 它挡的是
+    # 「6 位数一共 100 万种，慢慢试」这件事，而不是挡人正常输错一次。
+    # used 是一次性标记：重置成功后立刻置 1，同一个码不能再用第二次。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS password_resets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            code_hash TEXT NOT NULL,
+            expire_time TIMESTAMP NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            used INTEGER NOT NULL DEFAULT 0,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            request_ip TEXT
+        )
+    ''')
+    # 按账号找「最近一条还有效的」是每次提交验证码都要跑的查询；
+    # 按时间清理过期行（惰性）也要扫这一列。
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_password_resets_user '
+        'ON password_resets(user_id, create_time)'
+    )
+
+    # ---- v27：打印机实体与逐台下发明细 ----
+    # 打印机从 .env 升级为数据库实体（管理员在「打印选项」页增删改启停，
+    # 有两台、每单手选）。host/mode/port/ipp_path 是**运行时可改**的配置，
+    # 下发时以库里最新值为准 —— 网页上改完地址，下一次下发就生效，不用重启。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS printers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL COLLATE NOCASE,
+            host TEXT NOT NULL,
+            mode TEXT NOT NULL DEFAULT 'ipp',
+            port INTEGER NOT NULL DEFAULT 0,
+            ipp_path TEXT NOT NULL DEFAULT '/ipp/print',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_by INTEGER,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_printers_active ON printers(is_active)')
+
+    # 逐台逐次下发明细。两台并行后，orders 那三列凭证只装得下「最近一次」，
+    # 「这单在黑白机上发过、在彩机上没发过」这类问题只有这张表答得出。
+    # printer_name 存**快照**（照 preset_content 的哲学）：打印机被删除后，
+    # 历史行里的名字仍读得出来，不跟着 printers 表一起消失。
+    # 参数四列是**下发当时的参数快照** —— 订单参数事后能被改，这张表要能
+    # 回答「那一次是按什么参数送出去的」。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS print_jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL,
+            printer_id INTEGER,
+            printer_name TEXT,
+            job_id TEXT,
+            sent_time TIMESTAMP,
+            error TEXT,
+            color_type TEXT,
+            duplex TEXT,
+            copies INTEGER,
+            paper_name TEXT,
+            actor_id INTEGER,
+            actor_role TEXT,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_print_jobs_order ON print_jobs(order_id, create_time)'
+    )
+
+
+def _ensure_lottery_schema(cursor):
+    """建立抽奖活动、奖品与参与记录结构。"""
+    # ---- v28：抽奖 ----
+    # 一期活动一张 lotteries 行。**v30 起一期可以放多个奖品**，奖品各自的
+    # 名称/份数/结余/配图搬到 lottery_prizes（见下面那段建表）；
+    # 活动本身只剩「什么时候开、什么条件可参与」。老库上那四列 prize_* 由
+    # _migrate_lottery_prizes 搬走并从表里拆掉 —— 留着就是第二份会漂移的真相。
+    # draw_at/archive_at 与全库一致存 UTC 字符串；「可见与否」的比较都用它，
+    # 不在库里存本地时间（展示层统一 datetime(col,'localtime') 转换）。
+    # status 三态：open（可参与）→ drawn（已开奖）→ archived（归档隐藏）。
+    # **v30 起 open/drawn 可以同时有多个**：学生端列出全部在架的活动，
+    # 进哪一期由他自己点。原先那条 idx_lotteries_live 唯一索引就是为
+    # 「只能有一期」建的，v30 把它拆掉（迁移里 DROP）。
+    # audience 是参与资格口径：pickup=近 30 天取件成功（默认），all=登录即可。
+    # 口径的判据在 routes/lottery.py，库里只存这个名字，不存「谁有资格」的
+    # 结果 —— 资格在加入时快照进 lottery_entries，事后改口径不追溯。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS lotteries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            audience TEXT NOT NULL DEFAULT 'pickup',
+            draw_at TIMESTAMP NOT NULL,
+            archive_at TIMESTAMP,
+            status TEXT NOT NULL DEFAULT 'open',
+            drawn_at TIMESTAMP,
+            created_by INTEGER,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_lotteries_status ON lotteries(status, id)'
+    )
+
+    # 奖品：一期 N 行，sort_order 决定开奖与展示顺序（一等奖在前）。
+    # 份数是**这一档自己的总份数（含 carry_in）**：管理员在表单里改的就是
+    # 这个数，结余只是它的一部分，拆开存反而对不上账。
+    # carry_in 在建这一期的那一刻定格存档 —— 之后改奖品名也不重算，
+    # 「这档奖品是从多少结余起跑的」要能对账（口径见 routes/lottery.py）。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS lottery_prizes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lottery_id INTEGER NOT NULL,
+            prize_name TEXT NOT NULL,
+            prize_quantity INTEGER NOT NULL,
+            carry_in INTEGER NOT NULL DEFAULT 0,
+            prize_image_file TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute(
+        'CREATE INDEX IF NOT EXISTS idx_lottery_prizes_lottery '
+        'ON lottery_prizes(lottery_id, sort_order, id)'
+    )
+
+    # 参与记录。(lottery_id, user_id) 唯一索引就是「一人一期一票」本身：
+    # 并发下两个 POST 同时过校验，也只插得进一行（另一个 IntegrityError）。
+    # win_prize_id 指向中到的那一档奖品，NULL = 没中。**一人一期至多中一个奖**
+    # 由开奖算法保证（见 lottery_worker._draw_one：抽走的人从池子里移除），
+    # 落库形态就是这一列单值 —— 用一张「中奖记录表」反而允许写出
+    # 「同一个人在同一期里中两档」这种算法不允许出现的状态。
+    # notify_time/notify_error 是中奖邮件的凭证列 —— 与 claim_alert_time /
+    # ready_notify_time 同一哲学：状态在库里，不在内存，重启不重发。
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS lottery_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lottery_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            win_prize_id INTEGER,
+            notify_time TIMESTAMP,
+            notify_error TEXT
+        )
+    ''')
+    cursor.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_lottery_entries_user '
+        'ON lottery_entries(lottery_id, user_id)'
+    )
+    #    ⚠️ 这条索引指向 win_prize_id，而**老库的 entries 此刻还没有那一列**
+    #    （补列在下面 _migrate_lottery_prizes 里做 —— 它必须在建表之后）。
+    #    不判列就建索引，老库一升级当场 `no such column: win_prize_id`，
+    #    整个 init_database 挂掉（这正是本文件反复记着的「索引建在补列之前」）。
+    #    老库跳过即可：迁移末尾会用新结构重建这张表并建同一条索引。
+    if 'win_prize_id' in _table_columns(cursor, 'lottery_entries'):
+        cursor.execute(
+            'CREATE INDEX IF NOT EXISTS idx_lottery_entries_lottery '
+            'ON lottery_entries(lottery_id, win_prize_id)'
+        )
+
+
+def _ensure_feature_schema(cursor):
+    """按依赖顺序建立其余业务表。"""
+    _ensure_community_schema(cursor)
+    _ensure_print_options_schema(cursor)
+    _ensure_recovery_and_printer_schema(cursor)
+    _ensure_lottery_schema(cursor)
+
+
+def _run_data_migrations(cursor, current_version):
+    """在全部结构就绪后按既有顺序执行数据迁移。"""
+    # ⚠️ 数据迁移必须排在**所有建表与补列之后**：v17 要把 order_logs.to_status 里的
+    # 旧状态值改掉，而老库的这列是上面那段 v16 ALTER 才补上的 —— 挪到前面去，
+    # 老库当场 `no such column: to_status`，**整个 init_database 挂掉**，
+    # 于是补列、建索引、写版本号一个都执行不到（老库升级脚本一次报出十几条 FAIL）。
+    # 这与 v12「索引建在补列之前」、v16「ALTER 在建表之前」是同一类坑的第三种：
+    # **用结构的语句，必须排在产生该结构的语句之后**。
+    _migrate_ready_status_wording(cursor, current_version)
+
+    # v20 的价目表迁移。**必须排在 price_items / price_rules 建表之后**，
+    # 而且它会重建 price_rules（理由见函数自己的注释）。
+    _migrate_price_table(cursor, current_version)
+
+    # 同一条纪律：它读写的是上面那段 v19 才补出来的 orders.source，
+    # 排在补列之前就是老库升级当场挂（见上面那段注释）。
+    _migrate_bot_remark_cleanup(cursor, current_version)
+
+    # v23 的 order_files 已在上面建好；这里只负责把老单搬进去。
+    # 位置无所谓（只读 orders、写自己的新表），跟着其它迁移排在最后，
+    # 免得又出现「用结构的语句排在产生结构的语句之前」那一类坑。
+    _migrate_order_files_backfill(cursor, current_version)
+    _migrate_ready_at(cursor, current_version)
+
+    # v29：先补 audience 列，再让 v30 重建 lotteries 时能 SELECT 它。
+    #      **顺序反了就是 2026-12-01 那次事故**：v30 里那句
+    #      `SELECT id, audience, ... FROM lotteries_v29` 在 schema 28 的老库上
+    #      当场 `no such column: audience`，init_database 抛出去、网页服务起不来 ——
+    #      而备份早就做好了，日志看起来一切正常，只差这一句 ALTER。
+    _migrate_lottery_audience(cursor, current_version)
+
+    # v30：奖品拆表。必须排在 lottery_prizes / lottery_entries 建成之后
+    # （它在两张表之间搬数据、还要给 entries 补 win_prize_id），理由同上那段。
+    _migrate_lottery_prizes(cursor, current_version)
+
+
+def _record_schema_version(cursor, _pickup_index_ok, _qq_index_ok):
+    """唯一索引全部建成时推进版本并清除降级标记；本函数不提交事务。"""
+    if _pickup_index_ok and _qq_index_ok:
+        cursor.execute(
+            "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', ?)",
+            (SCHEMA_VERSION,),
+        )
+        #    两个索引都建成了，把「被按住」的标记清掉 —— 不清的话，
+        #    _schema_work_pending 会一直把「版本落后」从备份判据里豁免掉，
+        #    以后真有结构要改时那次备份反而被它吃掉。
+        cursor.execute("DELETE FROM schema_meta WHERE key = 'unique_index_pending'")
+    else:
+        logger.error('存在未建成的唯一索引，本次不推进版本号（迁移未完成）')
+
+
+def init_database():
+    """建立或升级全部数据表；所有阶段共用一条连接，末尾统一提交。"""
     with db_conn() as conn:
         cursor = conn.cursor()
-        cursor.execute('CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT)')
-        row = cursor.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
-        current_version = row['value'] if row is not None else None
-        # 单独存一份「这个库本来就没有版本记录」：本函数后面用了好几个同名的 row
-        # （PRAGMA 结果的推导式、迁移函数的返回值），留一个不会被覆盖的标记更稳。
-        fresh_database = row is None
-        if row is None:
-            # 真正要防的是这一种：表里躺着订单，版本记录却没了（schema_meta 被误删、
-            # 库文件被换过、DATABASE_PATH 指到了别的库）。这种时候再无条件 DROP，
-            # 就是一声不吭地把所有订单清空。宁可服务起不来，把决定权交回人手。
-            exists = cursor.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orders'"
-            ).fetchone()
-            if exists is not None and cursor.execute('SELECT COUNT(*) FROM orders').fetchone()[0]:
-                logger.error('数据库里已有订单，却没有版本记录（schema_meta 里没有 schema_version）。')
-                logger.error('  为避免误删数据，服务已停止启动。数据库文件：%s', DATABASE_PATH)
-                logger.error('  这个库还要用，就自己确认一下它的结构并补上版本记录；')
-                logger.error('  确实要丢弃里面的旧数据，把文件备份后删掉再启动即可。')
-                sys.exit(1)
-            cursor.execute('DROP TABLE IF EXISTS orders')  # 老库没有版本记录，一次性清掉旧结构
-
-        # ⚠️ 备份判据**必须在这里**求值：这一段之前只有 sqlite_master / PRAGMA 的
-        # 只读查询，之后整个 init_database 就开始真的动结构了（先 RENAME 中断恢复、
-        # 再一堆 ALTER、再建新表）。原先这一句被排在 order_files 补列（约在下面
-        # 一百多行之后）之后，于是"缺了 order_files.color_type 吗"这类判据在问的
-        # 时候已经被自己补好了 —— **恒假**；配上「唯一索引没建成时豁免版本落后」
-        # 那条，一个真的要加 7 列的库会被判成"没活干"，**零备份**直接 ALTER。
-        # 偷走的不是启动能力，是退路：那一步做坏了没有备份可换回来。
-        # 判据全部只读（_schema_work_pending 的 docstring 有清单），挪到这里安全。
-        pending_changes = [] if fresh_database else _schema_work_pending(cursor, current_version)
-        if pending_changes:
-            # cursor.connection.commit()：改动是先写日志再回放主文件的，事务没提交时
-            # 直接复制主文件可能拷到一个中间态，而备份的意义正是「能拿它换回来」。
-            cursor.connection.commit()
-            backup = backup_database_file()
-            logger.info('本轮启动要改数据库结构（%s），已先备份整库：%s',
-                        '、'.join(pending_changes[:6]) + ('…' if len(pending_changes) > 6 else ''),
-                        backup or '（库文件还不存在，无需备份）')
-
-        #    users 表重建迁移（v3→v4）的中断恢复，**必须排在下面那句
-        #    CREATE TABLE IF NOT EXISTS users 之前**：上次迁移若死在
-        #    「DROP TABLE users」与「RENAME users_new → users」之间，库里
-        #    users 不在、users_new 带着全部账号躺在那儿。不在这里先扶正的话，
-        #    CREATE IF NOT EXISTS 会先造出一张**空表**，随后
-        #    _migrate_release_unique_names 的结构检查看到「users 无 UNIQUE」
-        #    直接放行 —— 全部账号留在孤儿表里，而索引、迁移、版本号全在
-        #    空表上正常推进，日志一片正常。恢复本身只是把名字改回去（DDL，
-        #    无数据改动）；_schema_work_pending 里那条「users(中断恢复)」
-        #    保证这一步之前先有整库备份。
-        if (not _table_exists(cursor, 'users')
-                and _table_exists(cursor, 'users_new')):
-            logger.warning('检测到上次 users 表迁移中断（users 不在、users_new 在），先恢复再走正常流程')
-            cursor.execute('ALTER TABLE users_new RENAME TO users')
-
-        # users 表的 DDL 里刻意不写 UNIQUE：唯一性靠下面那三个部分唯一索引来保证，
-        # 只有「还没注销」的账号参与判重。别处看到这张表没约束，不是漏写了。
-        # nickname 保留 COLLATE NOCASE，让「Tom」和「tom」在判重和登录查询里算同一个名字。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                nickname TEXT NOT NULL COLLATE NOCASE,
-                real_name TEXT NOT NULL,
-                student_id TEXT NOT NULL,
-                dorm TEXT NOT NULL,
-                password_hash TEXT NOT NULL,
-                password_enc TEXT,
-                role TEXT NOT NULL DEFAULT 'user',
-                status TEXT NOT NULL DEFAULT 'active',
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                last_login TIMESTAMP,
-                session_epoch INTEGER NOT NULL DEFAULT 0,
-                qq TEXT
-            )
-        ''')
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS orders (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER,
-                filename TEXT NOT NULL,
-                file_path TEXT NOT NULL,
-                color_type TEXT,
-                duplex TEXT,
-                remark TEXT,
-                status TEXT DEFAULT '待打印',
-                pickup_code TEXT,
-                claimed_by INTEGER,
-                claim_time TIMESTAMP,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                update_time TIMESTAMP,
-                price REAL,
-                priced_by INTEGER,
-                price_time TIMESTAMP,
-                preset_id INTEGER,
-                preset_content TEXT,
-                preset_group_id INTEGER,
-                copies INTEGER,
-                paper_type_id INTEGER,
-                paper_name TEXT,
-                paper_remark TEXT,
-                claim_alert_time TIMESTAMP,
-                ready_notify_time TIMESTAMP,
-                source TEXT NOT NULL DEFAULT 'web',
-                est_price REAL,
-                est_pages INTEGER,
-                -- v25：进入「可取件」的时刻。超期归档（archiver.py）按它算天数；
-                -- 不能拿 update_time 代替 —— 那列会被任何一次改状态/改金额刷掉。
-                ready_at TIMESTAMP,
-                -- v26：打印机下发凭证（printer_worker.py 写，语义见下面补列那段的注释）。
-                print_job_id TEXT,
-                print_sent_time TIMESTAMP,
-                print_error TEXT
-            )
-        ''')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id)')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_orders_claimed ON orders(claimed_by)')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status)')
-        # idx_orders_preset_group 刻意不写在这一段里 —— 这一段整体跑在下面「补列」之前，
-        # 老库的 orders 表那时还没有 preset_group_id，建索引会当场报
-        # no such column: preset_group_id，启动直接挂；而全新库因为上面那句
-        # CREATE TABLE 就带上了这一列，在这儿建是成功的。
-        # 于是「全新库一切正常、老库一升级就起不来」—— 测试脚本每次都重建临时库，
-        # 恰好永远走全新库那条路，最需要测的升级路径反而一次都没跑到。
-        # 所以它在下面补完 preset_group_id 那一列之后才建。
-        # 「还没计费的单」是每次开台都要查一遍的队列，单独建个索引。
-        # 写成部分索引：只盖住待计费的那些行，表里堆到几万条订单以后它依然很小。
-        # 值取自 ST_UNPRICED 而不是手打的字符串，改常量时这里跟着一起变。
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_orders_unpriced ON orders(status) '
-            "WHERE status = '%s'" % ST_UNPRICED
-        )
-        # 单号得唯一：两个人拿到同一个码，打印员就会把件取错。
-        # 只对「还没取件」的单子判重，历史单子不参与 —— 老数据里万一已经存在重复值，
-        # 也不该因为建不上索引就让整个服务起不来，所以这里建失败只记一条 error。
-        #
-        # 「已取件」在这里只能拼成字面量，不能用 ? 占位：
-        # 部分索引的 WHERE 里不允许带参数，写 ? 会直接抛
-        # parameters prohibited in partial index WHERE clauses，启动就挂。
-        # 值还是取自 ST_DONE，不是手打的字符串，改常量时这里跟着一起变。
-        live_index_sql = (
-            'CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_pickup_live '
-            "ON orders(pickup_code) WHERE status <> '%s' AND pickup_code IS NOT NULL" % ST_DONE
-        )
-        _pickup_index_ok = True
-        try:
-            cursor.execute(live_index_sql)
-        except sqlite3.IntegrityError:
-            _pickup_index_ok = False
-            #    把「索引被按住」记进 schema_meta：版本号因此不推进时，
-            #    _schema_work_pending 靠这个标记把「版本落后」从备份判据里豁免，
-            #    不然存量重复清完之前每重启一次就多一份整库备份。
-            cursor.execute("INSERT OR REPLACE INTO schema_meta (key, value) "
-                           "VALUES ('unique_index_pending', '1')")
-            logger.error('单号唯一索引没建成：还没取件的订单里存在重复的单号，'
-                         '请先处理这些重复数据；本次仍会继续启动，但单号暂时不能保证唯一')
-            logger.error('!!! 迁移未完成：单号唯一索引未建成，版本号不会推进，下次启动仍会重试 !!!')
-
-        # v23：一单多文件。清单以这张表为准，orders.filename / file_path
-        # 退化成「第一份文件」的冗余快照（见版本注释）。
-        #
-        # 不建外键：全仓的 orders 关联（order_logs / tickets…）都没有 FK，
-        # 而撤回订单是「先删库、再删文件」，顺序一乱外键就会把删除挡回来 ——
-        # 那时候报的是 IntegrityError，看着像数据损坏，其实是约束在替我们挡路。
-        # 也不给 order_id 建唯一索引：一单本来就要有多行。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS order_files (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                order_id INTEGER NOT NULL,
-                filename TEXT NOT NULL,
-                file_path TEXT NOT NULL,
-                size INTEGER,
-                pages INTEGER,
-                sort_order INTEGER NOT NULL DEFAULT 0,
-                color_type TEXT,
-                duplex TEXT,
-                copies INTEGER,
-                price_item_id INTEGER,
-                price_item_name TEXT,
-                paper_name TEXT,
-                paper_remark TEXT
-            )
-        ''')
-        # v24：**每份文件自己的打印参数**。以前「一单多文件」是「参数相同的几份合到
-        # 一单」，参数不同就自动拆成几张单、给几个单号；学生一次交 5 份作业，
-        # 里面有两份要彩色，就得拿两个单号去柜台报两次。
-        #
-        # 现在一份文件可以带自己的档位 / 单双面 / 份数，这些列就是那几项的快照。
-        # 三条纪律，改读法的人必须知道：
-        #   ① **NULL 是有意义的**，表示「这一份沿用订单级的值」。v24 之前的老单、
-        #      以及「整单一套参数」的新单，这些列都会是 NULL —— 读的时候先看本行，
-        #      为空再回落到 orders 上对应的列，**不要当成「没选」**。
-        #   ② 单价/纸张名同样抄快照（price_item_name / paper_name / paper_remark），
-        #      理由与 orders 上那几列一样：三个月后管理员改了价目表，这一单当时
-        #      用什么纸、按什么名目算的钱，不能跟着变。
-        #   ③ 订单级的 orders.copies 现在写「总份数」（Σ 每份份数），
-        #      orders.duplex 在混合时写 config.DUPLEX_MIXED（'mixed'）——
-        #      老单与单一参数的单不受影响，展示层按这两个提示走。
-        order_file_columns = {row[1] for row in
-                              cursor.execute('PRAGMA table_info(order_files)').fetchall()}
-        for column, ddl in (
-                ('color_type', 'TEXT'),
-                ('duplex', 'TEXT'),
-                ('copies', 'INTEGER'),
-                ('price_item_id', 'INTEGER'),
-                ('price_item_name', 'TEXT'),
-                ('paper_name', 'TEXT'),
-                ('paper_remark', 'TEXT')):
-            if column not in order_file_columns:
-                cursor.execute('ALTER TABLE order_files ADD COLUMN %s %s' % (column, ddl))
-        # 取「某一单有哪些文件」是详情 / 下载 / 撤回 / 配额四条路上的必查，
-        # 而这张表会随文件数线性增长（订单数 × 平均 1~3 行），索引不能省。
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_order_files_order ON order_files(order_id)'
-        )
-
-        # 备份已在上面（DROP 之后、任何 ALTER 之前）做过 —— 判据必须在那时候求值，
-        # 见那段注释。这里只留一句提醒：别再把它挪回来。
-
-        # 这轮新增联系方式，给已有的 users 表补两列。
-        # CREATE TABLE IF NOT EXISTS 对已存在的表没有任何改动，老库只能靠 ALTER TABLE；
-        # 先用 PRAGMA 查一下现有的列，保证重复执行也安全（幂等）。
-        user_columns = {row[1] for row in cursor.execute('PRAGMA table_info(users)').fetchall()}
-        if 'contact_type' not in user_columns:
-            cursor.execute('ALTER TABLE users ADD COLUMN contact_type TEXT')
-        if 'contact' not in user_columns:
-            cursor.execute('ALTER TABLE users ADD COLUMN contact TEXT')
-
-        # 收款码文件名。空值 = 这个人还没传过，别处一律当成「没有」处理，
-        # 不要回落到某个共用的默认文件名 —— 那会让「他没传」和
-        # 「他传了一张我们找不到的图」变成同一件事。
-        if 'pay_qr_file' not in user_columns:
-            cursor.execute('ALTER TABLE users ADD COLUMN pay_qr_file TEXT')
-
-        # 会话吊销用：会话里存一份登录时的 epoch，改密码/登出时 +1，
-        # 对不上就让旧 Cookie 失效。幂等补列，跟 contact_type 同一套路。
-        if 'session_epoch' not in user_columns:
-            cursor.execute('ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0')
-
-        # QQ 号（必填，取件邮件提醒的收件来源）。语义见文件顶部 v13 -> v14 那段。
-        # 这里**不能**写 NOT NULL：SQLite 的 ADD COLUMN 加一个 NOT NULL 列时，
-        # 必须同时给出非空 DEFAULT，否则当场报 "Cannot add a NOT NULL column with
-        # default value NULL"，老库直接起不来。就算给个 DEFAULT '' 也是错的 ——
-        # 那等于宣称全站老用户都填过 QQ（值是空串），补填提示就再也不会弹，
-        # 而取件邮件会一封都发不出去。"必填"这条约束由接口和前端负责，
-        # 库里只管「有没有值」，空串/空值一律当「还没填」。
-        qq_column_added = False
-        if 'qq' not in user_columns:
-            cursor.execute('ALTER TABLE users ADD COLUMN qq TEXT')
-            qq_column_added = True
-
-        # 只在新加这一列的那次启动里搬一次：老库里的 QQ 号原本躺在
-        # (contact_type='qq', contact) 里，不搬过去就等于把老用户的提醒悄悄关掉了。
-        # 限定 contact_type='qq'，所以这条搬的是**已有的 QQ 号**，不是我们编的 ——
-        # 填微信/邮箱的行照旧留空，让前端弹补填提示，别拿微信号去拼一个假邮箱。
-        # 再带一条 TRIM(contact) <> '' 把当年存进去的空串挡掉（空串搬过来
-        # 看着像「填了」，会把必填校验和补填提示一起骗过去）。
-        if qq_column_added:
-            moved = cursor.execute(
-                "UPDATE users SET qq = contact "
-                "WHERE contact_type = 'qq' AND contact IS NOT NULL AND TRIM(contact) <> ''"
-            ).rowcount
-            if moved:
-                logger.info('迁移：把 %s 个老账号的 QQ 号从「联系方式」搬到新的 QQ 号字段', moved)
-
-        # 计费三列，同一个套路：全新库靠上面的 CREATE TABLE 就带上了，
-        # 老库这里补。price 存的是「元」，最多两位小数，可空 ——
-        # 可空是有意义的：历史订单（这列还不存在的时候下的单）永远补不出一个合理金额，
-        # 与其编一个 0，不如让「没计过费」这件事在数据里能看出来。
-        order_columns = {row[1] for row in cursor.execute('PRAGMA table_info(orders)').fetchall()}
-        if 'price' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN price REAL')
-        if 'priced_by' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN priced_by INTEGER')
-        if 'price_time' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN price_time TIMESTAMP')
-
-        # 预设打印服务与打印选项这六列，还是同一个套路。
-        #
-        # preset_content / paper_name / paper_remark 存的是**下单当时的文本快照**。
-        # 订单里明明已经有 preset_id 和 paper_type_id 了，为什么还要再抄一份字？
-        # 因为预设和纸张都是管理员随时能改名、改内容、停用的，
-        # 只存 id 的话，三个月前那一单的「打印要求」会跟着今天的管理操作一起变 ——
-        # 打印员照着被改过的要求去核对一份早就打完的活，谁也说不清当时要的是什么。
-        # 同理，纸张被删掉之后，老订单里那句「是什么纸」还得读得出来。
-        #
-        # copies 可空是有意的，不给老订单补默认值 1：
-        # 那些单子下的时候还没「份数」这个东西，库里没有这个事实。
-        # 补一个 1 出来，界面就会显示「1 份」，而我们分不清这是学生真的选了一份、
-        # 还是我们替他猜的。空着，读的地方一律把 NULL 说成「未指定」。
-        if 'preset_id' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN preset_id INTEGER')
-        if 'preset_content' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN preset_content TEXT')
-        if 'copies' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN copies INTEGER')
-        if 'paper_type_id' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN paper_type_id INTEGER')
-        if 'paper_name' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN paper_name TEXT')
-        if 'paper_remark' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN paper_remark TEXT')
-
-        # 未接单提醒的发信凭证。只有一个状态位的作用：
-        # NULL = 还没提醒过，非 NULL = 已经在那个时刻提醒过了（谁先改成功谁负责发）。
-        # 它不参与任何业务判断，纯粹是给 notifier 用的「抢占锁」——
-        # 之所以放进数据库而不是记在内存里，是因为这台机器上同时跑着两个实例
-        # 是这个项目的历史常态，而内存里的标记第二个进程根本看不见，
-        # 结果就是同一笔单被提醒两遍。详见 notifier.py 的模块注释。
-        if 'claim_alert_time' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN claim_alert_time TIMESTAMP')
-
-        # 可取件提醒的发信凭证，用法和上一列一模一样（NULL = 还没提醒过，
-        # 谁先把 NULL 改成时间戳谁负责发信）。
-        # 和 claim_alert_time 分成两列而不是共用一列：两封信的收件人、
-        # 触发条件、失败退避策略都不一样，挤在一列里的话，
-        # 「未接单提醒发过了」会连带把「可取件提醒」判成已发送 ——
-        # 学生永远收不到单号，而日志上看不出任何异常。
-        if 'ready_notify_time' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN ready_notify_time TIMESTAMP')
-
-        # 管理员归类的目标预设。语义见文件顶部 v11 -> v12 那段：
-        # 它和 preset_id 是两件事，读的时候用 COALESCE 合起来当分组键。
-        if 'preset_group_id' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN preset_group_id INTEGER')
-
-        # 这一单从哪条路下的（web / bot）。默认值给 'web' 而不是留空：
-        # 这个功能上线之前的订单全是网页端和机器人在用，而留空意味着
-        # 「不知道」，读的地方就得多一个「空串算哪一边」的分支 ——
-        # 而那个分支没有正确答案，只能猜。历史里的机器人单由下面
-        # _migrate_bot_remark_cleanup 按那句占位备注认出来（能认多少认多少）。
-        if 'source' not in order_columns:
-            cursor.execute(
-                "ALTER TABLE orders ADD COLUMN source TEXT NOT NULL DEFAULT 'web'")
-
-        # 下单时算出来的预估价与它依据的页数。**可空**，含义是「没估过」：
-        # 预设单没有文件、页数读不出来的格式、或者那时候还没这个功能 ——
-        # 这三种都补不出一个合理数字，编一个 0 出来只会让界面显示「预估 ¥0.00」，
-        # 而学生看到 0 元比看不到价格更糟。
-        if 'est_price' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN est_price REAL')
-        if 'est_pages' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN est_pages INTEGER')
-
-        # v20：这一单选的是价目表上的哪一行（+ 那一刻的文本快照）。
-        # 快照抄的是「纸张 · 类型」整句，与 preset_content / paper_name 同一个道理：
-        # 管理员随时能改价目表、停用、删除，只存 id 的话，三个月前那一单
-        # 「当时按什么价打的」就跟着今天的改动一起变了。
-        if 'price_item_id' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN price_item_id INTEGER')
-        if 'price_item_name' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN price_item_name TEXT')
-        order_columns.update(('source', 'est_price', 'est_pages',
-                              'price_item_id', 'price_item_name'))
-
-        # v25：这一单**什么时候变成「可取件」**的。取件超期归档（archiver.py）
-        # 拿它算天数 —— 不能拿 update_time：那列被任何一次改状态、改金额刷过，
-        # 而「摆了几天没人取」只该从那一次进入可取件算起。
-        if 'ready_at' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN ready_at TIMESTAMP')
-        order_columns.add('ready_at')
-
-        # v26：打印机下发的三列凭证（printer_worker.py 写）。
-        #   print_sent_time —— 这张单**被送进过打印机**的时刻，同时是防重复下发的判据：
-        #   它非空且没有 print_error 时，再下发就要操作人明确确认「重打」。
-        #   print_error    —— 上一次下发的失败原因；非空 = 人工该来看看。
-        #   两者**必须分列**而不是共用一列：「成功过之后又失败了」是常态
-        #   （重打时打印机没纸），只用一列的话，失败会把「成功过」的事实抹掉，
-        #   防重复的判据就永远分不出「从没送出去过」和「送出去过但这次没成」。
-        #   print_job_id   —— 打印机返回的任务号（raw9100 拿不到，留空）：
-        #   卡纸/缺纸时对照打印机面板上的作业号，这是唯一的钥匙。
-        if 'print_job_id' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN print_job_id TEXT')
-        if 'print_sent_time' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN print_sent_time TIMESTAMP')
-        if 'print_error' not in order_columns:
-            cursor.execute('ALTER TABLE orders ADD COLUMN print_error TEXT')
-        order_columns.update(('print_job_id', 'print_sent_time', 'print_error'))
-
-        # ⚠️ paper_types 的补列**不能写在这儿**：这张表是下面一百多行才
-        # CREATE TABLE IF NOT EXISTS 的，排在这一段就是「对着还不存在的表 ALTER」——
-        # 全新库当场报 no such table: paper_types、init_database 直接挂，
-        # 而老库反而没事（表早就在了）。这与 v12「索引建在补列之前」、
-        # v16「ALTER 在建表之前」是同一类坑，只是方向反过来。
-        # 它的补列见下面 paper_types 建表之后那段。
-
-        # 按服务分组筛选走的是 COALESCE(preset_group_id, preset_id)，
-        # 索引只能挂在其中一个列上，所以建在 preset_group_id 上 ——
-        # 它是分类时可写、也是绝大多数单子为空的那一列。
-        # 必须排在上面那句 ALTER 之后，原因见前面 idx_orders_status 那段的注释：
-        # 老库的这一列是到这儿才出现的，建索引放早了就是「老库一升级就起不来」。
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_orders_preset_group ON orders(preset_group_id)'
-        )
-
-        # 补列必须在重建表之前：重建时要连这两列一起拷过去，
-        # 老库里要是还没这两列，拷贝那一步会直接报「no such column」。
-        _migrate_release_unique_names(cursor, current_version)
-
-        # 姓名索引的去唯一化必须排在下面建索引之前。
-        # 反过来的话会先建出（或跳过）索引、再把它 DROP 掉，
-        # 结果是这一次启动没索引，下次重启才补回来。
-        _migrate_relax_real_name_unique(cursor, current_version)
-
-        # 判重只对「还没注销」的账号生效，注销的把那几个名字让出来。
-        # 条件写成 status <> 'closed' 而不是 status = 'active'：
-        # 被临时禁用的账号名字当然也算数（人还在，只是暂时进不来）。
-        #
-        # 顺带一个值得记下来的副作用：昵称和学号这两个索引把「注销之后不能恢复」
-        # 在数据库这一层也守住了。因为名字已经让给别人用了，谁要是绕过接口
-        # 直接 UPDATE 把某个注销账号改回 active，就会撞上唯一索引而失败。
-        # 代码里的判断是给人看的，索引是给「代码忘了判断」兜底的。
-        cursor.execute('''
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_nickname_live
-                ON users(nickname) WHERE status <> 'closed'
-        ''')
-        # 姓名刻意不建唯一索引。接入全校名单后，「同名的两个人」是常态而不是异常，
-        # 唯一索引会把第二个同名的人直接挡在注册之外。
-        # 仍然建普通部分索引：判重和查列表都会按姓名过一遍，走索引比全表扫描便宜。
-        cursor.execute('''
-            CREATE INDEX IF NOT EXISTS idx_users_real_name_live
-                ON users(real_name) WHERE status <> 'closed'
-        ''')
-        cursor.execute('''
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_student_id_live
-                ON users(student_id) WHERE status <> 'closed'
-        ''')
-        # QQ 号是机器人的身份凭证（bot 按发送者的 QQ 号找账号），一个 QQ
-        # 至多对应一个还在用的账号 —— 同上，约束落在数据库这一层。
-        # 部分索引的两层条件各有含义：
-        #   qq <> '' —— v13 之前的存量账号这列是空串，「都是空」不算冲突；
-        #   status <> 'closed' —— 注销的账号让出 QQ 号，主人换个账号还能绑回来。
-        # 建失败（存量里已有重复）只记 error 不崩，与单号索引同一待遇：
-        # 接口层的判重（注册 / 改资料）照常挡住新的重复，存量重复由运维清完
-        # 之后下次启动自动补上；bot 侧按 QQ 找账号时遇到多行也会明确拒绝。
-        _qq_index_ok = True
-        try:
-            cursor.execute('''
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_qq_live
-                    ON users(qq) WHERE qq <> '' AND status <> 'closed'
-            ''')
-        except sqlite3.IntegrityError:
-            _qq_index_ok = False
-            #    与单号索引同一个标记（见那边）：版本号被按住时豁免「版本落后」
-            #    触发的整库备份，别让每次重启都白多一个 .bak。
-            cursor.execute("INSERT OR REPLACE INTO schema_meta (key, value) "
-                           "VALUES ('unique_index_pending', '1')")
-            logger.error('QQ 号唯一索引没建成：还有用中的账号共用同一个 QQ 号，'
-                         '请先在账号管理里核对并改掉；本次仍会继续启动，'
-                         '但「按 QQ 找账号」暂时不能保证唯一')
-            logger.error('!!! 迁移未完成：QQ 号唯一索引未建成，版本号不会推进，下次启动仍会重试 !!!')
-
-        # 工单（站内信）：tickets 是会话，ticket_messages 是会话里的消息。
-        # user_read_time / admin_read_time 分别记录双方最后一次已读的时刻，
-        # 未读数就是对方发的、且比我上次已读更晚的消息条数，天然支持多个管理员一起处理。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS tickets (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                subject TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'open',
-                last_reply_by INTEGER,
-                user_read_time TIMESTAMP,
-                admin_read_time TIMESTAMP,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS ticket_messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                ticket_id INTEGER NOT NULL,
-                sender_id INTEGER NOT NULL,
-                sender_role TEXT NOT NULL,
-                body TEXT NOT NULL,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets(user_id)')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status)')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_ticket_msgs ON ticket_messages(ticket_id)')
-
-        # 身份审核申请：学号不在名单上时的人工通道。
-        #
-        # 为什么不复用 tickets —— 工单是「已经登录进来的人和管理员对话」，
-        # 而申请恰恰是**还没有账号的人**提的，user_id 这一列根本填不出来。
-        # 硬塞进 tickets 就得把 NOT NULL 去掉，之后每个查工单的地方
-        # 都要多问一句「这条有没有主人」，把两个不相干的场景缠在一起。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS audit_requests (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                student_id TEXT NOT NULL,
-                real_name TEXT NOT NULL,
-                contact_type TEXT NOT NULL,
-                contact TEXT NOT NULL,
-                note TEXT,
-                status TEXT NOT NULL DEFAULT 'pending',
-                review_note TEXT,
-                reviewed_by INTEGER,
-                review_time TIMESTAMP,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        # 一个学号只留一条申请。约束写在数据库这一层而不是只靠接口里查一遍：
-        # 「同一个学号反复提交」在索引这一层就不可能发生，接口哪次忘了判断也捅不穿。
-        # 副作用是驳回后不能重申 —— 这是有意的，想让同一个人再申请，
-        # 管理员直接把那条改成「已通过」即可，不需要真的重新走一遍流程。
-        cursor.execute('''
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_student_id
-                ON audit_requests(student_id)
-        ''')
-        cursor.execute('''
-            CREATE INDEX IF NOT EXISTS idx_audit_status ON audit_requests(status)
-        ''')
-
-        # 公告：同一时间只有一条 is_active=1，历史公告留着方便编辑或回滚。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS announcements (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                content TEXT NOT NULL,
-                font_family TEXT NOT NULL DEFAULT 'system',
-                font_size INTEGER NOT NULL DEFAULT 15,
-                font_color TEXT NOT NULL DEFAULT '#1f2328',
-                is_active INTEGER NOT NULL DEFAULT 1,
-                created_by INTEGER,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-
-        # 订单操作留痕：一条订单发生过什么、谁做的、从什么变成什么。
-        #
-        # 为什么不塞进 tickets —— 工单是**双向对话**（学生和管理员一来一回），
-        # 而留痕是单向的流水，没有「谁在跟谁说话」这回事，也没人会去回它。
-        # 混在一张表里，查工单的地方都要多问一句「这条是不是自动记的」。
-        #
-        # 为什么不复用 security 的日志文件 —— 那是文本日志，按天滚动、
-        # 会被清理，而且靠正则去解析它才能拼出一单的历史，改一行日志格式就全断了。
-        # 订单详情页要的是「稳定可查」，所以它得进库。
-        #
-        # actor_role 存的是动作发生当时的角色，不是外键 —— 见 log_order_event 的说明。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS order_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                order_id INTEGER NOT NULL,
-                actor_id INTEGER,
-                actor_role TEXT,
-                action TEXT NOT NULL,
-                detail TEXT,
-                to_status TEXT,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        # v15 -> v16 补列：老库的 order_logs 没有 to_status（全新库上面建表就带着它了）。
-        # ⚠️ 位置必须在**建表语句之后**：这段代码比补齐表跑得早，ALTER 时会报
-        # ambiguous「no such table: order_logs」—— 和 v12 那次「索引建在补列之前」同源，
-        # 都是「先用了后出现的结构」。测试（test_history.py 全新库路径）当场抓到过一次。
-        log_columns = {row[1] for row in cursor.execute('PRAGMA table_info(order_logs)').fetchall()}
-        if 'to_status' not in log_columns:
-            cursor.execute('ALTER TABLE order_logs ADD COLUMN to_status TEXT')
-        # 详情页永远是「按订单号取这几条」，所以索引直接建在 order_id 上。
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_order_logs_order ON order_logs(order_id)')
-        # 历史记录页按时间倒序翻页（并可限定时间范围），给它一条时间索引。
-        # create_time 是这张表**本来就有**的列，所以这里建索引不存在
-        # 「索引建在补列之前」那个坑（见 idx_orders_preset_group 的注释）。
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_order_logs_time ON order_logs(create_time)')
-
-        # 预设打印服务：管理员维护的「一条服务」，学生下单时可以挑一条套用。
-        #
-        # v22 起它不再只是「一段描述」，而是**一份服务**：正文之外还可以带
-        #   ① doc_file / doc_name —— 一份标准文档，学生能在线看（只看、不给下载）；
-        #   ② price_item_id —— 绑一条价目项（这条服务用什么纸、什么工艺）；
-        #   ③ preset_price —— 这条服务的定价（元/份），填了就不再按页数公式估。
-        # 加这三样是因为「预设」原先只能描述要求，价格和纸还得学生自己再选一遍 ——
-        # 而一条服务本来就说清了「这份东西怎么打、多少钱」，再让学生选一次
-        # 只会出现「选的服务是胶装、纸却选了相纸」这种自相矛盾的组合。
-        #
-        # 要停用一种预设就 is_active = 0，不删 —— 老订单里存的虽然是文本快照，
-        # 列表页还按 preset_id 反查它是不是还在，删掉只会让那一列永远显示「预设已删除」，
-        # 而停用还能说清「这条停用了」。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS print_presets (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                content TEXT NOT NULL,
-                is_active INTEGER NOT NULL DEFAULT 1,
-                created_by INTEGER,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                doc_file TEXT,
-                doc_name TEXT,
-                price_item_id INTEGER,
-                preset_price REAL
-            )
-        ''')
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_print_presets_active ON print_presets(is_active)'
-        )
-        # v22 的四列（老库补列）。
-        # ⚠️ **必须排在上面那句 CREATE TABLE 之后** —— 全新库的建表语句里已经带着
-        # 这四列，老库才需要 ALTER。挪到文件前面那段通用补列区里，全新库会对着
-        # 还不存在的表 ALTER，init_database 当场挂 ——
-        # 这是 v19（paper_types）、v20（user_prefs）、v21 各踩过一次的那个坑，
-        # 而所有回归脚本跑的都是全新库，发现不了。判据：跑 check_old_db_upgrade.py。
-        preset_columns = {row[1] for row in
-                          cursor.execute('PRAGMA table_info(print_presets)').fetchall()}
-        if 'doc_file' not in preset_columns:
-            cursor.execute('ALTER TABLE print_presets ADD COLUMN doc_file TEXT')
-        if 'doc_name' not in preset_columns:
-            cursor.execute('ALTER TABLE print_presets ADD COLUMN doc_name TEXT')
-        if 'price_item_id' not in preset_columns:
-            cursor.execute('ALTER TABLE print_presets ADD COLUMN price_item_id INTEGER')
-        if 'preset_price' not in preset_columns:
-            cursor.execute('ALTER TABLE print_presets ADD COLUMN preset_price REAL')
-
-        # 纸张类型：管理员自己加（A4 / A3 / 16K / 相纸……），不写死在代码里。
-        #
-        # name 带 COLLATE NOCASE：'A4' 和 'a4' 是同一张纸，让它们同时存在的话，
-        # 打印员点开列表会看到两个看起来一模一样的选项，只能靠猜哪个是哪个。
-        # 重复判在**应用层**（新建/改名时查一遍，包括已停用的），不建唯一索引 ——
-        # 唯一索引会连已停用的记录一起挡住，于是「删了再建」和「停用了再建同名」
-        # 都会失败，报出来的还是数据库层的 IntegrityError，用户完全看不懂。
-        # 顺带一提，这里也不能用部分唯一索引：WHERE 里要写 is_active = 1，
-        # 那表达出来的意思是「停用的可以叫同一个名字」，
-        # 而我们要的恰恰是「名字整表唯一，跟启停无关」。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS paper_types (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL COLLATE NOCASE,
-                remark TEXT,
-                is_active INTEGER NOT NULL DEFAULT 1,
-                created_by INTEGER,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                price_delta REAL NOT NULL DEFAULT 0
-            )
-        ''')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_paper_types_active ON paper_types(is_active)')
-
-        # v19：纸张类型的每页加价（A3 比 A4 贵就靠它）。
-        # **必须排在上面那句 CREATE TABLE 之后** —— 放在文件前面的补列区里，
-        # 全新库会对着还不存在的表 ALTER，init_database 当场挂掉（本轮真踩了一次）。
-        # 默认 0 = 不加价，所以老库补完这一列之后，价格与升级前完全一致。
-        paper_columns = {row[1] for row in
-                         cursor.execute('PRAGMA table_info(paper_types)').fetchall()}
-        if 'price_delta' not in paper_columns:
-            cursor.execute(
-                'ALTER TABLE paper_types ADD COLUMN price_delta REAL NOT NULL DEFAULT 0')
-
-        # ---- v18：用户偏好（一对一挂在 users 上）----
-        # 为什么单独一张表而不是往 users 上加列：偏好会长（通知开关、免打扰、默认参数、
-        # 显示偏好…），塞进 users 会让「账号」这张核心表越来越像杂物间；
-        # 而偏好天然可缺省 —— 没有行就是全默认，读取侧不必区分「没设过」和「设成默认」。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS user_prefs (
-                user_id INTEGER PRIMARY KEY,
-                notify_qq INTEGER NOT NULL DEFAULT 1,
-                notify_mail INTEGER NOT NULL DEFAULT 1,
-                quiet_from TEXT,
-                quiet_to TEXT,
-                default_color TEXT,
-                default_duplex TEXT,
-                default_copies INTEGER,
-                default_paper_type_id INTEGER,
-                default_price_item_id INTEGER,
-                bot_hint_clicks INTEGER NOT NULL DEFAULT 0,
-                hide_done_orders INTEGER NOT NULL DEFAULT 0,
-                card_replies INTEGER NOT NULL DEFAULT 1,
-                orders_page_size INTEGER,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-
-        # ---- v19：自动计价规则（全站一份，只有 id = 1 这一行）----
-        # 为什么是表而不是 .env 里的常量：这套系数是**业务参数**，业主要能自己改，
-        # 而且改完要立刻生效 —— 改 .env 意味着「上服务器改文件 + 重启」，
-        # 那不是「管理员可以调整」，那是一次部署。
-        # 只有一行（id 固定为 1，用 UPSERT 写）：这份规则是全局的，
-        # 没有「每个管理员一份」的语义，允许插第二行只会多出一个说不清的状态 ——
-        # 到底哪一行算数？所以主键写死 1，读的时候也只读 1。
-        #
-        # 存 REAL 而不是「分」的整数：和 orders.price 同一套口径（元、两位小数），
-        # 中间多一次换算就多一处可能对不上的地方。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS price_rules (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                enabled INTEGER NOT NULL DEFAULT 1,
-                base_fee REAL NOT NULL DEFAULT 0,
-                min_price REAL NOT NULL DEFAULT 0,
-                notes TEXT,
-                updated_by INTEGER,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-
-        # ---- v20：价目表（一条 = 价目表上的一行）----
-        # 「纸张 + 类型 + 单面价 + 双面价 + 备注」捆成**一条**，学生下单时直接选它。
-        # 为什么不像 v19 那样分开成「纸张表 + 四档单价 + 纸张加价」：
-        # 那是"先选纸、再选颜色单双面"的算法，而真实价目表根本不是那样算的 ——
-        # A4 70g 的黑白 0.09、6寸相纸的彩色 1.0，**同一种纸配不同工艺是各自定价的**，
-        # 用「基价 + 加价」去逼近只会得到一个谁也说不清的近似值
-        # （业主给的那张价目表里，双面价甚至不是单面价的固定比例，还有整档「不支持双面」）。
-        #
-        # color 单独留一列（black / color）而不是从 kind 文本里猜：orders.color_type
-        # 是既有列，订单台、邮件、数据卡、看板都在用它；让价目项直接给出这个枚举，
-        # 那些展示链路就一行都不用改。
-        # price_double 可空 = **不支持双面**（相纸那一档就是这样）——下单时双面选项
-        # 会消失，而不是"选了才发现不行"。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS price_items (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                paper TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                color TEXT NOT NULL DEFAULT 'black',
-                price_single REAL NOT NULL,
-                price_double REAL,
-                note TEXT,
-                is_active INTEGER NOT NULL DEFAULT 1,
-                sort_order INTEGER NOT NULL DEFAULT 0,
-                created_by INTEGER,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_price_items_active ON price_items(is_active)')
-
-        # v20：用户偏好里的「默认纸张」换成「默认价目项」（纸张并进了价目表）。
-        # 老列 default_paper_type_id **保留不动**：它存的是纸张 id，而价目项是另一张表，
-        # 拿旧值去当价目项 id 会指到一条完全不相干的条目上（比清空更糟）。
-        # 读的地方一律只读新列，老列就此退役。
-        # ⚠️ 这一段**必须排在上面那句 CREATE TABLE user_prefs 之后** ——
-        # 放在前面的通用补列区里，全新库会对着还不存在的表 ALTER，
-        # init_database 当场挂（本轮又踩了一次：paper_types 那次是同一个坑）。
-        pref_columns = {row[1] for row in
-                        cursor.execute('PRAGMA table_info(user_prefs)').fetchall()}
-        if 'default_price_item_id' not in pref_columns:
-            cursor.execute('ALTER TABLE user_prefs ADD COLUMN default_price_item_id INTEGER')
-        # v21：QQ 机器人引导被点掉几次（点满就永久收起）。
-        # ⚠️ 同样必须排在**建表之后**（这一轮 user_prefs 与 paper_types 各栽过一次）。
-        if 'bot_hint_clicks' not in pref_columns:
-            cursor.execute(
-                'ALTER TABLE user_prefs ADD COLUMN bot_hint_clicks INTEGER NOT NULL DEFAULT 0')
-
-        # ---- v21：全站资产（QQ 机器人二维码 + v23 起的取件地点/时间）----
-        # 单行表（主键写死 1）：这张表表达的是「这个站点的一件事是什么」，
-        # 没有「多条」的语义。允许插第二行只会多出一个说不清的状态 —— 到底哪一行算数？
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS site_assets (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                bot_qr_file TEXT,
-                pickup_place TEXT,
-                pickup_hours TEXT,
-                updated_by INTEGER,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-
-        # v23 补列。**必须排在上面那句 CREATE 之后**（v19/v20/v21 各踩过一次的那个坑：
-        # 对全新库的表 ALTER 一个建表语句里已经带着的列，init_database 当场挂，
-        # 而所有回归脚本跑的都是全新库，发现不了）。判据：check_old_db_upgrade.py。
-        asset_columns = {row[1] for row in
-                         cursor.execute('PRAGMA table_info(site_assets)').fetchall()}
-        if 'pickup_place' not in asset_columns:
-            cursor.execute('ALTER TABLE site_assets ADD COLUMN pickup_place TEXT')
-        if 'pickup_hours' not in asset_columns:
-            cursor.execute('ALTER TABLE site_assets ADD COLUMN pickup_hours TEXT')
-
-        # ---- v24：密码找回（QQ 邮箱验证码）----
-        # 为什么要单独一张表、而不是往 users 上加两列：
-        #   ① 一次找回是**一条有生命周期的事件**（发了什么码、试了几次、用掉没有、
-        #      什么时候过期），而 users 那一行只该放「当前状态」；
-        #   ② 失败/过期/被换新的那些记录要留着给安全审计看，放 users 上会被覆盖掉；
-        #   ③ 一个账号可以有多次找回（上次没收到、重新发一次），一对多只能在独立表里。
-        # 只存**哈希**：验证码只有 6 位，明文落库等于「拿到库就能重置任何人的密码」。
-        # attempts 计错误次数（到上限这条记录作废，必须重新申请）—— 它挡的是
-        # 「6 位数一共 100 万种，慢慢试」这件事，而不是挡人正常输错一次。
-        # used 是一次性标记：重置成功后立刻置 1，同一个码不能再用第二次。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS password_resets (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                code_hash TEXT NOT NULL,
-                expire_time TIMESTAMP NOT NULL,
-                attempts INTEGER NOT NULL DEFAULT 0,
-                used INTEGER NOT NULL DEFAULT 0,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                request_ip TEXT
-            )
-        ''')
-        # 按账号找「最近一条还有效的」是每次提交验证码都要跑的查询；
-        # 按时间清理过期行（惰性）也要扫这一列。
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_password_resets_user '
-            'ON password_resets(user_id, create_time)'
-        )
-
-        # ---- v27：打印机实体与逐台下发明细 ----
-        # 打印机从 .env 升级为数据库实体（管理员在「打印选项」页增删改启停，
-        # 有两台、每单手选）。host/mode/port/ipp_path 是**运行时可改**的配置，
-        # 下发时以库里最新值为准 —— 网页上改完地址，下一次下发就生效，不用重启。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS printers (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL COLLATE NOCASE,
-                host TEXT NOT NULL,
-                mode TEXT NOT NULL DEFAULT 'ipp',
-                port INTEGER NOT NULL DEFAULT 0,
-                ipp_path TEXT NOT NULL DEFAULT '/ipp/print',
-                is_active INTEGER NOT NULL DEFAULT 1,
-                created_by INTEGER,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_printers_active ON printers(is_active)')
-
-        # 逐台逐次下发明细。两台并行后，orders 那三列凭证只装得下「最近一次」，
-        # 「这单在黑白机上发过、在彩机上没发过」这类问题只有这张表答得出。
-        # printer_name 存**快照**（照 preset_content 的哲学）：打印机被删除后，
-        # 历史行里的名字仍读得出来，不跟着 printers 表一起消失。
-        # 参数四列是**下发当时的参数快照** —— 订单参数事后能被改，这张表要能
-        # 回答「那一次是按什么参数送出去的」。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS print_jobs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                order_id INTEGER NOT NULL,
-                printer_id INTEGER,
-                printer_name TEXT,
-                job_id TEXT,
-                sent_time TIMESTAMP,
-                error TEXT,
-                color_type TEXT,
-                duplex TEXT,
-                copies INTEGER,
-                paper_name TEXT,
-                actor_id INTEGER,
-                actor_role TEXT,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_print_jobs_order ON print_jobs(order_id, create_time)'
-        )
-
-        # ---- v28：抽奖 ----
-        # 一期活动一张 lotteries 行。**v30 起一期可以放多个奖品**，奖品各自的
-        # 名称/份数/结余/配图搬到 lottery_prizes（见下面那段建表）；
-        # 活动本身只剩「什么时候开、什么条件可参与」。老库上那四列 prize_* 由
-        # _migrate_lottery_prizes 搬走并从表里拆掉 —— 留着就是第二份会漂移的真相。
-        # draw_at/archive_at 与全库一致存 UTC 字符串；「可见与否」的比较都用它，
-        # 不在库里存本地时间（展示层统一 datetime(col,'localtime') 转换）。
-        # status 三态：open（可参与）→ drawn（已开奖）→ archived（归档隐藏）。
-        # **v30 起 open/drawn 可以同时有多个**：学生端列出全部在架的活动，
-        # 进哪一期由他自己点。原先那条 idx_lotteries_live 唯一索引就是为
-        # 「只能有一期」建的，v30 把它拆掉（迁移里 DROP）。
-        # audience 是参与资格口径：pickup=近 30 天取件成功（默认），all=登录即可。
-        # 口径的判据在 routes/lottery.py，库里只存这个名字，不存「谁有资格」的
-        # 结果 —— 资格在加入时快照进 lottery_entries，事后改口径不追溯。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS lotteries (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                audience TEXT NOT NULL DEFAULT 'pickup',
-                draw_at TIMESTAMP NOT NULL,
-                archive_at TIMESTAMP,
-                status TEXT NOT NULL DEFAULT 'open',
-                drawn_at TIMESTAMP,
-                created_by INTEGER,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_lotteries_status ON lotteries(status, id)'
-        )
-
-        # 奖品：一期 N 行，sort_order 决定开奖与展示顺序（一等奖在前）。
-        # 份数是**这一档自己的总份数（含 carry_in）**：管理员在表单里改的就是
-        # 这个数，结余只是它的一部分，拆开存反而对不上账。
-        # carry_in 在建这一期的那一刻定格存档 —— 之后改奖品名也不重算，
-        # 「这档奖品是从多少结余起跑的」要能对账（口径见 routes/lottery.py）。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS lottery_prizes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                lottery_id INTEGER NOT NULL,
-                prize_name TEXT NOT NULL,
-                prize_quantity INTEGER NOT NULL,
-                carry_in INTEGER NOT NULL DEFAULT 0,
-                prize_image_file TEXT,
-                sort_order INTEGER NOT NULL DEFAULT 0,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        cursor.execute(
-            'CREATE INDEX IF NOT EXISTS idx_lottery_prizes_lottery '
-            'ON lottery_prizes(lottery_id, sort_order, id)'
-        )
-
-        # 参与记录。(lottery_id, user_id) 唯一索引就是「一人一期一票」本身：
-        # 并发下两个 POST 同时过校验，也只插得进一行（另一个 IntegrityError）。
-        # win_prize_id 指向中到的那一档奖品，NULL = 没中。**一人一期至多中一个奖**
-        # 由开奖算法保证（见 lottery_worker._draw_one：抽走的人从池子里移除），
-        # 落库形态就是这一列单值 —— 用一张「中奖记录表」反而允许写出
-        # 「同一个人在同一期里中两档」这种算法不允许出现的状态。
-        # notify_time/notify_error 是中奖邮件的凭证列 —— 与 claim_alert_time /
-        # ready_notify_time 同一哲学：状态在库里，不在内存，重启不重发。
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS lottery_entries (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                lottery_id INTEGER NOT NULL,
-                user_id INTEGER NOT NULL,
-                create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                win_prize_id INTEGER,
-                notify_time TIMESTAMP,
-                notify_error TEXT
-            )
-        ''')
-        cursor.execute(
-            'CREATE UNIQUE INDEX IF NOT EXISTS idx_lottery_entries_user '
-            'ON lottery_entries(lottery_id, user_id)'
-        )
-        #    ⚠️ 这条索引指向 win_prize_id，而**老库的 entries 此刻还没有那一列**
-        #    （补列在下面 _migrate_lottery_prizes 里做 —— 它必须在建表之后）。
-        #    不判列就建索引，老库一升级当场 `no such column: win_prize_id`，
-        #    整个 init_database 挂掉（这正是本文件反复记着的「索引建在补列之前」）。
-        #    老库跳过即可：迁移末尾会用新结构重建这张表并建同一条索引。
-        if 'win_prize_id' in _table_columns(cursor, 'lottery_entries'):
-            cursor.execute(
-                'CREATE INDEX IF NOT EXISTS idx_lottery_entries_lottery '
-                'ON lottery_entries(lottery_id, win_prize_id)'
-            )
-
-        # ⚠️ 数据迁移必须排在**所有建表与补列之后**：v17 要把 order_logs.to_status 里的
-        # 旧状态值改掉，而老库的这列是上面那段 v16 ALTER 才补上的 —— 挪到前面去，
-        # 老库当场 `no such column: to_status`，**整个 init_database 挂掉**，
-        # 于是补列、建索引、写版本号一个都执行不到（老库升级脚本一次报出十几条 FAIL）。
-        # 这与 v12「索引建在补列之前」、v16「ALTER 在建表之前」是同一类坑的第三种：
-        # **用结构的语句，必须排在产生该结构的语句之后**。
-        _migrate_ready_status_wording(cursor, current_version)
-
-        # v20 的价目表迁移。**必须排在 price_items / price_rules 建表之后**，
-        # 而且它会重建 price_rules（理由见函数自己的注释）。
-        _migrate_price_table(cursor, current_version)
-
-        # 同一条纪律：它读写的是上面那段 v19 才补出来的 orders.source，
-        # 排在补列之前就是老库升级当场挂（见上面那段注释）。
-        _migrate_bot_remark_cleanup(cursor, current_version)
-
-        # v23 的 order_files 已在上面建好；这里只负责把老单搬进去。
-        # 位置无所谓（只读 orders、写自己的新表），跟着其它迁移排在最后，
-        # 免得又出现「用结构的语句排在产生结构的语句之前」那一类坑。
-        _migrate_order_files_backfill(cursor, current_version)
-        _migrate_ready_at(cursor, current_version)
-
-        # v29：先补 audience 列，再让 v30 重建 lotteries 时能 SELECT 它。
-        #      **顺序反了就是 2026-12-01 那次事故**：v30 里那句
-        #      `SELECT id, audience, ... FROM lotteries_v29` 在 schema 28 的老库上
-        #      当场 `no such column: audience`，init_database 抛出去、网页服务起不来 ——
-        #      而备份早就做好了，日志看起来一切正常，只差这一句 ALTER。
-        _migrate_lottery_audience(cursor, current_version)
-
-        # v30：奖品拆表。必须排在 lottery_prizes / lottery_entries 建成之后
-        # （它在两张表之间搬数据、还要给 entries 补 win_prize_id），理由同上那段。
-        _migrate_lottery_prizes(cursor, current_version)
-
-        if _pickup_index_ok and _qq_index_ok:
-            cursor.execute(
-                "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', ?)",
-                (SCHEMA_VERSION,),
-            )
-            #    两个索引都建成了，把「被按住」的标记清掉 —— 不清的话，
-            #    _schema_work_pending 会一直把「版本落后」从备份判据里豁免掉，
-            #    以后真有结构要改时那次备份反而被它吃掉。
-            cursor.execute("DELETE FROM schema_meta WHERE key = 'unique_index_pending'")
-        else:
-            logger.error('存在未建成的唯一索引，本次不推进版本号（迁移未完成）')
+        current_version = _prepare_schema_upgrade(cursor)
+        pickup_index_ok = _create_users_and_orders(cursor)
+        _ensure_order_files_schema(cursor)
+        _ensure_user_columns(cursor)
+        _ensure_order_columns(cursor)
+        qq_index_ok = _migrate_user_indexes(cursor, current_version)
+        _ensure_feature_schema(cursor)
+        _run_data_migrations(cursor, current_version)
+        _record_schema_version(cursor, pickup_index_ok, qq_index_ok)
         conn.commit()
-
 
 
 def _backfill_admin_student_id(conn, row, configured_student_id):

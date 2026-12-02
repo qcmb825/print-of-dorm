@@ -39,6 +39,7 @@ import time
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from config import DUPLEX_LABELS, DUPLEX_MIXED, ST_PRINTING, ST_READY, logger
+from printbot.status_text import order_status_text
 
 # ---- 原始色（镜像 tokens.css 深色一套 + 官方站实测值）----------------------
 VOID = (16, 17, 16)          # #101110 底（带绿倾向，不是死黑）
@@ -674,7 +675,7 @@ def _rows_orders(draw, y, x0, x1, payload):
                   _truncate(draw, (item.get('title') or '（无标题）').replace('\n', ' '),
                             _font('cjk', T_BODY), x1 - x0 - code_w - 120),
                   font=_font('cjk', T_BODY), fill=INK)
-        chip_w = _chip(draw, x0, y + 44, status, ink,
+        chip_w = _chip(draw, x0, y + 44, order_status_text(status, item.get('claimed_by')), ink,
                        filled=(status == ST_READY),    # 要用户动手的 → 实心块
                        dot=(status == ST_PRINTING))    # 机器正在做 → 带点
         #    `copies` 为 NULL 是「未记录」（本次升级前的老订单），不是 1 份 ——
