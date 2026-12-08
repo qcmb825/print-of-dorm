@@ -69,6 +69,17 @@ import {
   shortTime,
 } from '@/utils/format'
 import { statusChanged } from '@/utils/orderList'
+// 「改状态 / 计费能不能点」的判定住在 utils/orderStatus.ts —— 抽出去是为了能被单测钉住
+// （漏一条的症状是「界面上能做、点了才被 400 顶回来」，人眼复核很难发现）。
+// 这里只负责把「当前是谁」塞进去，调用点一个字都不用改。
+import {
+  canChangeStatus as canChangeStatusOf,
+  canPrice as canPriceOf,
+  canReachOrder as canReachOrderOf,
+  priceBlockReason as priceBlockReasonOf,
+  statusBlockReason as statusBlockReasonOf,
+  type Viewer,
+} from '@/utils/orderStatus'
 import { resolveOrderFileParams } from '@/utils/orderFiles'
 import { pulseDecor } from '@/composables/motion'
 
@@ -558,38 +569,37 @@ function canDownload(order: Order): boolean {
   )
 }
 
-/** 改状态按钮点不动的原因；null 表示可以点。分支与后端 `api_update_status` 一一对应。 */
+/** 当前「是谁」—— 判据本身在 utils/orderStatus.ts，这里只是把它需要的那两件事取出来。 */
+function viewer(): Viewer {
+  return { userId: currentUserId.value, isDefaultAdmin: isDefaultAdmin.value }
+}
+
+/** 改状态按钮点不动的原因；null 表示可以点。
+ *  分支与后端 `api_update_status` 一一对应，实现见 utils/orderStatus.ts 的
+ *  `statusBlockReason`（**已取件那一条曾经漏在这里**，所以搬出去让单测钉住）。 */
 function statusBlockReason(order: Order): string | null {
-  if (order.status === WAIT_PRICE) return '待计费 · 先填金额'
-  if (!canReachOrder(order)) {
-    // 未接单和「别人接的」是两回事：一个是还没轮到自己，一个是轮不到自己
-    return order.claimed_by === null ? '尚未接单 · 接单后可改状态' : '已由他人接单 · 仅接单人可改'
-  }
-  return null
+  return statusBlockReasonOf(order, viewer())
 }
 
 function canChangeStatus(order: Order): boolean {
-  return statusBlockReason(order) === null
+  return canChangeStatusOf(order, viewer())
 }
 
 /** 这一单归不归自己管（是自己接的，或者自己是默认管理员）—— 管的是「按不按得动」。
  *  未接单时 `claimed_by` 是 null，而 `currentUserId` 是个数字，自然对不上。 */
 function canReachOrder(order: Order): boolean {
-  return isDefaultAdmin.value || order.claimed_by === currentUserId.value
+  return canReachOrderOf(order, viewer())
 }
 
 /** 计费按钮点不动的原因；null 表示可以点。
  *  分三种而不是一句笼统的「不能计费」：按钮灰在那儿的时候，
  *  管理员得知道下一步该干什么 —— 是去接单，还是去找揽下这单的人。 */
 function priceBlockReason(order: Order): string | null {
-  if (order.status === DONE) return '已取件 · 金额不可修改'
-  if (order.claimed_by === null) return '尚未接单 · 接单后可填金额'
-  if (!canReachOrder(order)) return '已由他人接单 · 仅接单人可计费'
-  return null
+  return priceBlockReasonOf(order, viewer())
 }
 
 function canPrice(order: Order): boolean {
-  return priceBlockReason(order) === null
+  return canPriceOf(order, viewer())
 }
 
 /* ---------- 计费 ----------
