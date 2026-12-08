@@ -26,15 +26,12 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import {
   BellRing,
   HardDrive,
-  KeyRound,
   LogOut,
   Mail,
   MessageSquare,
-  QrCode,
   RefreshCw,
   Save,
   TriangleAlert,
-  Upload,
   UserCog,
 } from '@lucide/vue'
 import {
@@ -49,11 +46,11 @@ import {
   NTimePicker,
 } from 'naive-ui'
 import { useRouter } from 'vue-router'
+import BotSettingsPanel from '@/components/BotSettingsPanel.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import PasswordChangePanel from '@/components/PasswordChangePanel.vue'
 import StatCell from '@/components/StatCell.vue'
 import { ApiError } from '@/api/client'
-import { BOT_QR_URL, botHintApi } from '@/api/endpoints'
-import type { BotHint } from '@/api/types'
 import { authApi, printOptionsApi } from '@/api/endpoints'
 import { OTHER_CONTACT_LABELS } from '@/api/types'
 import type { MeOverviewResponse, OtherContactType, UserPrefs } from '@/api/types'
@@ -68,7 +65,6 @@ import {
   OTHER_CONTACT_PLACEHOLDER,
   OTHER_CONTACT_TYPES,
   otherContactIssue,
-  passwordIssue,
   qqIssue,
 } from '@/utils/validators'
 
@@ -80,7 +76,6 @@ const router = useRouter()
 const overview = ref<MeOverviewResponse | null>(null)
 const loading = ref(true)
 const savingProfile = ref(false)
-const savingPassword = ref(false)
 const loggingOut = ref(false)
 /** 保存失败的跳闸反馈：资料保存与偏好保存各挂一次（见 base.css 的 .trip）。
  *  读取出错不跳 —— 那一屏本来就空着，没有"这块面板刚刚出了事"可言。 */
@@ -108,8 +103,6 @@ const profileForm = reactive({
   contact_type: null as OtherContactType | null,
   contact: '',
 })
-
-const passwordForm = reactive({ current: '', next: '', confirm: '' })
 
 /** 后端那条记录 → 表单看到的形状。
  *
@@ -168,30 +161,6 @@ const profileDirty = computed(() => {
     profileForm.contact.trim() !== saved.contact
   )
 })
-
-const passwordIssueText = computed<string | null>(() => {
-  if (!passwordForm.current) return '当前密码为必填'
-  const bad = passwordIssue(passwordForm.next)
-  if (bad) return bad
-  const current = account.value
-  // 和后端 password_error(newpw, nickname, student_id) 是同一套规则：
-  // 新密码不能等于昵称或学号（那样等于把登录名当密码用）。
-  if (current && (passwordForm.next === current.nickname || passwordForm.next === current.student_id)) {
-    return '新密码不可与昵称或学号相同'
-  }
-  if (passwordForm.next !== passwordForm.confirm) return '两次输入的新密码不一致'
-  return null
-})
-
-/** 三个框全空时不提示 —— 一进页面就红着一条「请输入当前密码」，
- *  看着像出了错，其实只是还没开始填。 */
-const passwordTouched = computed(
-  () => !!(passwordForm.current || passwordForm.next || passwordForm.confirm),
-)
-
-const passwordReady = computed(
-  () => !!(passwordForm.current && passwordForm.next && passwordForm.confirm),
-)
 
 /** 配额占用百分比。quota_bytes 为 0 时回 0 而不是除出 NaN ——
  *  NaN 会让那根进度条的 width 变成 `NaN%`，浏览器静默忽略，
@@ -269,22 +238,6 @@ async function saveProfile(): Promise<void> {
     notify.error(error instanceof ApiError ? error.message : '资料未写入 · 稍后重试')
   } finally {
     savingProfile.value = false
-  }
-}
-
-async function changePassword(): Promise<void> {
-  if (passwordIssueText.value || savingPassword.value) return
-  savingPassword.value = true
-  try {
-    const response = await authApi.changePassword(passwordForm.current, passwordForm.next)
-    passwordForm.current = ''
-    passwordForm.next = ''
-    passwordForm.confirm = ''
-    notify.success(response.msg || '密码已修改')
-  } catch (error) {
-    notify.error(error instanceof ApiError ? error.message : '密码修改未生效 · 稍后重试')
-  } finally {
-    savingPassword.value = false
   }
 }
 
@@ -430,69 +383,6 @@ async function savePrefs(): Promise<void> {
 
 /** 价目表按需拉：设置页平时只调两个接口，而价目表只在**点开那一栏**时才有用。
  *  不点就不拉，省掉一次没人看的往返（价目表是管理员维护的，改得很少）。 */
-/** QQ 机器人引导的状态（出现规则在服务端，见 routes/bot_hint.py）。 */
-const botHint = ref<BotHint | null>(null)
-const botHintBusy = ref(false)
-const botQrOk = ref(true)
-const botQrInput = ref<HTMLInputElement | null>(null)
-
-async function loadBotHint(): Promise<void> {
-  try {
-    botHint.value = await botHintApi.get()
-    botQrOk.value = true
-  } catch (error) {
-    // 拉不到就不显示这一块的二维码与状态（其余设置照常用）
-    if (!(error instanceof ApiError)) throw error
-  }
-}
-
-async function reopenBotHint(): Promise<void> {
-  botHintBusy.value = true
-  try {
-    await botHintApi.reset()
-    await loadBotHint()
-    notify.success('引导已重新打开 · 任意页面可见')
-  } catch (error) {
-    notify.error(error instanceof ApiError ? error.message : '操作未生效')
-  } finally {
-    botHintBusy.value = false
-  }
-}
-
-function pickBotQr(): void {
-  botQrInput.value?.click()
-}
-
-async function onBotQrPicked(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''            // 同一个文件再选一次也要能触发 change
-  if (!file) return
-  botHintBusy.value = true
-  try {
-    const res = await botHintApi.uploadQr(file)
-    notify.success(res.msg || '二维码已更新')
-    await loadBotHint()
-  } catch (error) {
-    notify.error(error instanceof ApiError ? error.message : '上传未完成 · 稍后重试')
-  } finally {
-    botHintBusy.value = false
-  }
-}
-
-async function removeBotQr(): Promise<void> {
-  botHintBusy.value = true
-  try {
-    await botHintApi.removeQr()
-    notify.success('二维码已撤下')
-    await loadBotHint()
-  } catch (error) {
-    notify.error(error instanceof ApiError ? error.message : '撤下未生效')
-  } finally {
-    botHintBusy.value = false
-  }
-}
-
 const itemOptions = ref<{ label: string; value: number }[]>([])
 const itemLoading = ref(false)
 async function loadPriceItems(): Promise<void> {
@@ -564,7 +454,6 @@ onMounted(() => {
   // 硬塞进 overview 会让两个接口以后都要改。这一页因此是**两个**请求，
   // 但仍不拉工单数 / 打印选项那些「顺手就能拿」的东西（纸张列表只在点开时按需拉）。
   void loadPrefs()
-  void loadBotHint()
 })
 </script>
 
@@ -1021,150 +910,12 @@ onMounted(() => {
         </template>
       </section>
 
-      <!-- QQ 机器人。**它是引导悬浮窗的"归宿"**：那个浮窗点满几次就收起来，
-           收起之后用户要有个地方能再找到机器人号与二维码 —— 就是这里。
-           所以这一块即使引导还开着也要一直显示，不能只在整个引导关掉后才出现。 -->
-      <section class="panel panel-raised mb-3 p-3.5 sm:p-4">
-        <h2 class="mb-1 flex items-center gap-1.5 font-heading text-base font-bold">
-          <QrCode :size="15" />
-          QQ 机器人
-        </h2>
-        <p class="mb-3 text-xs leading-5 text-ink-3">
-          在 QQ 里把文件发给机器人 · 选档位与份数即下单；打好后 QQ 直接推送。
-          网页端与机器人下的单是<strong>同一份</strong>，在哪边查都一样。
-        </p>
-        <div class="flex flex-wrap items-start gap-4">
-          <template v-if="botHint?.has_qr && botQrOk">
-            <img
-              :src="BOT_QR_URL"
-              alt="QQ 机器人二维码"
-              class="size-32 border object-contain"
-              style="border-color: var(--border)"
-              @error="botQrOk = false"
-            />
-          </template>
-          <div
-            v-else
-            class="grid size-32 shrink-0 place-items-center border px-2 text-center text-xs"
-            style="border-color: var(--border); color: var(--text-tertiary)"
-          >
-            <span>
-              {{ botHint?.has_qr ? '二维码读取失败' : '管理员未上传二维码' }}
-            </span>
-          </div>
+      <BotSettingsPanel :can-manage-qr="auth.advancedAllowed" />
 
-          <div class="flex min-w-[200px] flex-1 flex-col gap-2">
-            <p class="text-xs leading-5 text-ink-3">
-              <template v-if="botHint?.closed">
-                右下角的引导已收起 · 点下方按钮可重新显示。
-              </template>
-              <template v-else>
-                右下角引导会显示 {{ botHint?.max_clicks ?? 3 }} 次 · 点满后自动
-                收起，之后可在本区找回。
-              </template>
-            </p>
-            <div class="flex flex-wrap items-center gap-2">
-              <NButton
-                v-if="botHint?.closed"
-                size="small"
-                :loading="botHintBusy"
-                @click="reopenBotHint"
-              >
-                <template #icon><RefreshCw :size="14" /></template>
-                重新显示引导
-              </NButton>
-              <!-- 二维码是**超管**才能换的：它代表这个站点对外的一个门面 -->
-              <template v-if="auth.advancedAllowed">
-                <NButton size="small" :loading="botHintBusy" @click="pickBotQr">
-                  <template #icon><Upload :size="14" /></template>
-                  {{ botHint?.has_qr ? '换一张二维码' : '上传二维码' }}
-                </NButton>
-                <NButton
-                  v-if="botHint?.has_qr"
-                  size="small"
-                  quaternary
-                  type="error"
-                  :loading="botHintBusy"
-                  @click="removeBotQr"
-                >
-                  撤下
-                </NButton>
-                <input
-                  ref="botQrInput"
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  class="hidden"
-                  @change="onBotQrPicked"
-                />
-              </template>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 密码 -->
-      <section class="panel panel-raised mb-3 p-3.5 sm:p-4">
-        <h2 class="mb-3 flex items-center gap-1.5 font-heading text-base font-bold">
-          <KeyRound :size="15"  />
-          修改密码
-        </h2>
-
-        <div class="grid gap-3 sm:grid-cols-3">
-          <label class="flex flex-col gap-1">
-            <span class="tech-label text-ink-3 tech-label--cn text-xs">当前密码</span>
-            <NInput
-              v-model:value="passwordForm.current"
-              type="password"
-              show-password-on="click"
-              :maxlength="64"
-              placeholder="当前密码"
-              autocomplete="current-password"
-            />
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="tech-label text-ink-3 tech-label--cn text-xs">新密码</span>
-            <NInput
-              v-model:value="passwordForm.next"
-              type="password"
-              show-password-on="click"
-              :maxlength="64"
-              placeholder="8-64 位 · 需含字母与数字"
-              autocomplete="new-password"
-            />
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="tech-label text-ink-3 tech-label--cn text-xs">确认新密码</span>
-            <NInput
-              v-model:value="passwordForm.confirm"
-              type="password"
-              show-password-on="click"
-              :maxlength="64"
-              placeholder="再输一次"
-              autocomplete="new-password"
-              @keydown.enter="changePassword"
-            />
-          </label>
-        </div>
-
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p class="m-0 text-xs leading-5 text-ink-3">
-            <template v-if="passwordTouched && passwordIssueText">{{ passwordIssueText }}</template>
-            <template v-else>改完当前设备保持登录 · 其他设备会下线。</template>
-          </p>
-          <NButton
-            type="primary"
-            :loading="savingPassword"
-            :disabled="!!passwordIssueText || !passwordReady"
-            @click="changePassword"
-          >
-            修改密码
-          </NButton>
-        </div>
-
-        <p class="mt-3 mb-0 text-xs leading-5 text-ink-3">
-          其他设备（含此前复制出去的登录状态）会一起登出。密码只存哈希，管理员也看不到原文。
-        </p>
-      </section>
+      <PasswordChangePanel
+        :nickname="account?.nickname ?? ''"
+        :student-id="account?.student_id ?? ''"
+      />
 
       <!-- 账号与其他。收尾的一块：前四块都是「改自己的东西」，
            这一块是「离开 / 找人说事」，混进上面任何一块都会让那一块的标题变味。 -->

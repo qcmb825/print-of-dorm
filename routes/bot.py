@@ -202,7 +202,7 @@ def _orders_payload(uid, conn=None):
     # 少画的那些数据还是出了库，而用户以为自己关掉了。
     user_prefs = prefs.get_prefs(uid, conn)
     sql = '''
-        SELECT o.id, o.status, o.pickup_code, o.price, o.est_price, o.filename,
+        SELECT o.id, o.status, o.claimed_by, o.pickup_code, o.price, o.est_price, o.filename,
                o.preset_content, o.copies, o.duplex,
                datetime(o.create_time, 'localtime') AS create_time
         FROM orders o WHERE o.user_id = ?%s ORDER BY o.id DESC LIMIT ?
@@ -220,6 +220,7 @@ def _orders_payload(uid, conn=None):
         orders.append({
             'order_id': row['id'],
             'status': row['status'],
+            'claimed_by': row['claimed_by'],
             'pickup_code': row['pickup_code'],
             'price': row['price'],
             #    预估价与最终价**两个都给**，让机器人那边的卡片/文本自己决定怎么显示
@@ -259,7 +260,7 @@ def api_bot_order():
             # 单号可能被历史数据复用（唯一索引只保证**未取件**的单之间不重复），
             # 所以优先回还没取件的那张 —— 与柜台「凭码核对」同一个口径。
             row = conn.execute(
-                'SELECT id, status, pickup_code FROM orders '
+                'SELECT id, status, claimed_by, pickup_code FROM orders '
                 'WHERE pickup_code = ? AND user_id = ? '
                 "ORDER BY (status = '%s') ASC, id DESC LIMIT 1" % ST_DONE,
                 (handle, g.user['id'])).fetchone()
@@ -270,7 +271,7 @@ def api_bot_order():
         #    12 位是 orders.id 的宽松上限（现在还是 4~5 位），够兼容到很久以后。
         elif legacy_id.isdigit() and legacy_id.isascii() and len(legacy_id) <= 12:
             row = conn.execute(
-                'SELECT id, status, pickup_code FROM orders WHERE id = ? AND user_id = ?',
+                'SELECT id, status, claimed_by, pickup_code FROM orders WHERE id = ? AND user_id = ?',
                 (int(legacy_id), g.user['id'])).fetchone()
         else:
             return jsonify({'code': 400, 'msg': '用法：单号 1234'}), 400
@@ -280,7 +281,7 @@ def api_bot_order():
         return jsonify({'code': 0, 'msg': '这张单已经取件了', 'status': row['status'],
                         'pickup_code': None})
     return jsonify({'code': 0, 'msg': 'ok', 'status': row['status'],
-                    'pickup_code': row['pickup_code']})
+                    'claimed_by': row['claimed_by'], 'pickup_code': row['pickup_code']})
 
 
 @bp.get('/api/bot/presets')

@@ -20,7 +20,13 @@ import type { OrderStatus } from '@/api/types'
 import { prefersReducedMotion } from '@/composables/motion'
 import { STATUS_BG_VAR, STATUS_COLOR_VAR } from '@/utils/format'
 
-const props = withDefaults(defineProps<{ status: OrderStatus; size?: 'sm' | 'md' }>(), {
+const props = withDefaults(defineProps<{
+  status: OrderStatus
+  /** 面向特定读者的展示文案；颜色与状态监听仍由原始 status 决定。 */
+  label?: string
+  size?: 'sm' | 'md'
+}>(), {
+  label: undefined,
   size: 'md',
 })
 
@@ -93,6 +99,6 @@ onBeforeUnmount(() => {
     :style="style"
   >
     <span class="size-1.5 bg-current" aria-hidden="true" />
-    <span ref="stampRef" class="stamp-in">{{ status }}</span>
+    <span ref="stampRef" class="stamp-in">{{ label ?? status }}</span>
   </span>
 </template>

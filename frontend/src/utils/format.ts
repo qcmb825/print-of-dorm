@@ -43,6 +43,17 @@ export const STATUS_BG_VAR: Record<OrderStatus, string> = {
   已取件: 'var(--status-done-bg)',
 }
 
+/** 学生端把内部「待计费」说清为尚未打印；接单归属决定是哪一边还在处理。 */
+export function studentOrderStatusLabel(order: {
+  status: OrderStatus
+  claimed_by: number | null | undefined
+}): string {
+  if (order.status !== '待计费') return order.status
+  return order.claimed_by === null || order.claimed_by === undefined
+    ? '待接单 · 尚未打印'
+    : '已接单 · 尚未打印'
+}
+
 export const ROLE_COLOR_VAR: Record<Role, string> = {
   user: 'var(--role-user)',
   admin: 'var(--role-admin)',

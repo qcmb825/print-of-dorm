@@ -37,6 +37,7 @@ from urllib.parse import urlsplit
 
 from . import api, config, llm, nlu
 from .onebot import OneBotClient, OneBotError
+from .status_text import order_status_text
 from .input_parser import (
     _COMMAND_HINTS,
     _EN_ALIAS,
@@ -1828,7 +1829,8 @@ def reply_orders(client, qq):
             price_text = '未计费' if price is None else ('%.2f 元' % price)
             # 只给单号：它既是取件时报的号，也是查单/撤回时引用的号
             lines.append('%s｜%s｜%s\n　%s' % (
-                order.get('pickup_code') or '—', order.get('status'), price_text,
+                order.get('pickup_code') or '—',
+                order_status_text(order.get('status'), order.get('claimed_by')), price_text,
                 order.get('title') or '（无标题）'))
         lines.append('查某一单：发「单号 25124」；撤回还没接单的单：发「撤回 25124」。')
         return '\n'.join(lines)
@@ -1853,9 +1855,15 @@ def reply_code(client, qq, argument):
         client.send_private_msg(qq, '单号 %s：%s'
                                     % (handle, resp.get('msg') or '这张单已经取件了'))
         return
+    status = resp.get('status')
+    if status == config.ST_READY:
+        visit_hint = '，可以来取了'
+    elif status == config.ST_UNPRICED:
+        visit_hint = '，请先不要来取件'
+    else:
+        visit_hint = ''
     client.send_private_msg(qq, '单号 %s：%s%s' % (
-        resp.get('pickup_code'), resp.get('status'),
-        '，可以来取了' if resp.get('status') == config.ST_READY else ''))
+        resp.get('pickup_code'), order_status_text(status, resp.get('claimed_by')), visit_hint))
 
 
 def reply_price(client, qq):
