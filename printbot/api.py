@@ -96,6 +96,60 @@ def _request_bytes(path, timeout=60, retries=1):
     raise ApiError('服务器暂时不可达（%s）' % last_exc)
 
 
+def preset_doc(qq, preset_id, page=1):
+    """取预设附带文档的第 `page` 页 —— 服务器已经把它画成图片了。
+
+    为什么不是「把 PDF 原样发过去」：手机 QQ 里没有「打开 PDF」这个动作，
+    学生收到的会是一个文件卡片，得先点下载、再找应用打开；而图片是点开就看得见。
+    所以渲染这件事放在服务端（`preset_doc_render.py`），这里只负责收字节。
+
+    返回 `(字节, 'png'|'jpg', 总页数)`。**「没有文档」「渲染不出来」都抛 ApiError**：
+    那两种情形服务器给的是一句人话（「这条打印服务没有附带文档」/「这份文档渲染不出来」），
+    该原样说给学生听，不该被吞成「稍后重试」。只有连接层失败才重试一次
+    （与其它只读接口同一个口径）。
+    """
+    query = urllib.parse.urlencode({'qq': str(qq), 'page': int(page)})
+    path = '/api/bot/preset-doc/%d?%s' % (int(preset_id), query)
+    url = config.API_BASE + path
+    headers = {'Authorization': 'Bearer ' + config.BOT_TOKEN}
+    last_exc = None
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(url, headers=headers, method='GET')
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                body = resp.read()
+                raw_pages = resp.headers.get('X-Doc-Pages') or '1'
+            try:
+                total = max(1, int(raw_pages))
+            except (TypeError, ValueError):
+                total = 1
+            #    用**文件头**认格式，不只看 Content-Type：中间层改错头的情况见过
+            #    （_request_bytes 那里踩过同一次）。认不出来就当渲染失败 ——
+            #    发一张乱码图比发一句「打不开」更糟。
+            if body[:3] == b'\xff\xd8\xff':
+                ext = 'jpg'
+            elif body[:8] == b'\x89PNG\r\n\x1a\n':
+                ext = 'png'
+            else:
+                raise ApiError('这份文档渲染不出来，让管理员重新传一次')
+            return body, ext, total
+        except urllib.error.HTTPError as exc:
+            # 4xx/5xx 是**明确回答**：响应体里是统一信封，msg 就是给学生看的那句话。
+            # 不再重试 —— 再问一遍得到的还是同一句。
+            try:
+                payload = json.loads(exc.read().decode('utf-8'))
+                message = str(payload.get('msg') or '这份文档暂时打不开')
+            except (ValueError, UnicodeDecodeError):
+                message = '这份文档暂时打不开（服务器返回了 %s）' % exc.code
+            raise ApiError(message) from exc
+        except (urllib.error.URLError, TimeoutError, OSError,
+                http.client.HTTPException) as exc:
+            last_exc = exc
+            if attempt == 0:
+                time.sleep(2)
+    raise ApiError('服务器暂时不可达（%s）' % last_exc)
+
+
 def _safe_filename(name):
     """把文件名洗成**不会破坏 multipart 表单**的形状。
 

@@ -541,6 +541,15 @@ def _pending_keys():
 # 渲染好的数据卡落这儿（启动时统一清一次）。**别发完就删**：框架那边是拿到文件、
 # 发完才回执的，抢在中间删会发出一张白图 —— 一张几十 KB，留着更稳。
 CARD_DIR = Path(__file__).resolve().parent / 'data' / 'cards'
+#    预设样张的临时落点。与 cards 分开：卡是按类型命名、可以留着对照的，
+#    而样张是**一次性**的（发完就没用），混在一起会把目录撑大。
+DOC_DIR = Path(__file__).resolve().parent / 'data' / 'docs'
+
+#    一次最多发几页样张。样张通常是「一份表格 / 一张说明」，六张之外的内容
+#    该去网页看（那边能翻页、能缩放，比在 QQ 里刷屏强）。
+#    与 server 端 preset_doc_render.MAX_PAGES 是**两个**数：那边夹的是渲染，
+#    这边夹的是发送 —— 将来想「只发三张」时不必动服务端。
+MAX_DOC_PAGES = 6
 
 # 偏好缓存：qq -> (取到的时间, 偏好字典)。见 _prefs_cache_get 的说明。
 _prefs_cache = {}
@@ -1909,6 +1918,81 @@ def reply_price(client, qq):
         client.send_private_msg(qq, '说明：\n' + notes)
 
 
+def reply_preset_doc(client, qq, argument):
+    """「文档 2」：把第 2 条打印服务的样张**发成图片**。
+
+    为什么发图而不是「把 PDF 原样发过去」：手机 QQ 里没有「打开 PDF」这个动作 ——
+    学生收到的是一个文件卡片，得先点下载、再找个应用打开，那一步就会掉一半人。
+    服务端把页面渲染成图片（`preset_doc_render.py`），这里只负责逐页发。
+
+    多页时最多发 MAX_DOC_PAGES 张，末尾**一定**补一句「完整版在网页上看」：
+    只发一半而不说，学生会以为样张就这么多。
+    """
+    preset_id = _digit_arg(argument)
+    if preset_id is None:
+        client.send_private_msg(
+            qq, '用法：「文档 编号」，比如「文档 2」。\n'
+                '先发「打印服务」看看有哪些服务、哪条带样张。')
+        return
+    try:
+        resp = api.print_options()
+    except api.ApiError as exc:
+        client.send_private_msg(qq, '暂时查不到服务清单：%s' % exc)
+        return
+    if resp.get('code') != 0:
+        client.send_private_msg(qq, str(resp.get('msg') or '查询失败') + _site_hint(resp))
+        return
+    preset = next((p for p in resp.get('presets') or []
+                   if p.get('preset_id') == preset_id), None)
+    if preset is None:
+        client.send_private_msg(qq, '这个服务不存在了，发「打印服务」看看现在的清单。')
+        return
+    label = (preset.get('content') or '')[:40]
+    if not preset.get('has_doc'):
+        #    「有没有文档」由服务端按 doc_file 算（见 utils.doc_kind）——
+        #    机器人这边不再自己猜，否则会出现「清单说没、其实能看」。
+        client.send_private_msg(
+            qq, '「%s」没有附带样张。\n要打文件的话直接把文件发我就行。' % label)
+        return
+
+    sent, total = 0, 1
+    for page in range(1, MAX_DOC_PAGES + 1):
+        try:
+            blob, ext, total = api.preset_doc(qq, preset_id, page)
+        except api.ApiError as exc:
+            if sent == 0:
+                # 一张都没发出去：服务器那句话就是给学生看的，原样说。
+                client.send_private_msg(qq, str(exc))
+                return
+            log.warning('预设样张第 %d 页取不到（第 %d 条服务）：%s', page, preset_id, exc)
+            break
+        try:
+            DOC_DIR.mkdir(parents=True, exist_ok=True)
+            path = DOC_DIR / ('preset-%s-p%d-%s.%s'
+                              % (preset_id, page, uuid.uuid4().hex[:8], ext))
+            with open(path, 'wb') as fh:
+                fh.write(blob)
+            client.send_private_image(qq, path)
+        except Exception:  # noqa: BLE001 —— 发图失败别把整条命令吞掉
+            log.exception('发送预设样张第 %d 页失败（第 %d 条服务）', page, preset_id)
+            break
+        sent += 1
+        if page >= total:
+            break
+
+    #    尾巴这几句是**必须**的：样张只发了一部分而不说，学生会以为就这么多；
+    #    而全部发完时也要报一句总页数 —— 连发六张时最后一张很容易被划过去，
+    #    「共 6 页」是唯一能让他确认「没有漏页」的东西。
+    head = '「%s」的样张' % label
+    if total > 1:
+        head += '（共 %d 页）' % total
+    lines = [head]
+    if total > sent:
+        lines.append('这里发的是前 %d 页' % sent)
+    lines.append('完整版在网页上翻页看：%s' % config.SITE_URL)
+    client.send_private_msg(qq, '\n'.join(lines))
+
+
 def reply_preset(client, qq, argument):
     if not argument:
         resp = api.presets()
@@ -1934,6 +2018,10 @@ def reply_preset(client, qq, argument):
                     parts.append('%.2f 元/份' % price)
                 elif preset.get('price_item_label'):
                     parts.append(str(preset['price_item_label']))
+                #    哪条带样张必须标出来：不标的话没人知道「文档 N」能用 ——
+                #    一条命令写好了却没人打得出来，等于没做。
+                if preset.get('has_doc'):
+                    parts.append('带样张')
                 lines.append('　%s：%s' % (preset.get('preset_id'), ' · '.join(parts)))
             return '\n'.join(lines)
 
@@ -2263,6 +2351,8 @@ def handle_event(client, event):
             reply_code(client, qq, argument)
         elif command == 'preset':
             reply_preset(client, qq, argument)
+        elif command == 'preset_doc':
+            reply_preset_doc(client, qq, argument)
         elif command == 'me':
             reply_me(client, qq)
         elif command == 'announce':
