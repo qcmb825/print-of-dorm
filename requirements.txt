@@ -23,3 +23,13 @@ cryptography==46.0.3
 # 进服务器，而我们只需要画几张固定版式的列表卡。Pillow 是普通 wheel，
 # Linux / Windows 都有现成的包。
 Pillow==12.3.0
+
+# 预设样张在 QQ 里的渲染（preset_doc_render.py 把 PDF 页面画成 PNG）。
+# 为什么是它而不是「Pillow 自己来」：Pillow 不会读 PDF，那是光栅化，两件事。
+# 为什么不是 LibreOffice / chromium 那一套：预设样张只收 pdf / jpg / png
+# （见 AGENTS.md v22 那节），三种都已经是浏览器原样能渲染的格式，
+# 为一个「转 Office 文档」的能力背 1GB 的运行时是纯亏。
+# 8MB 的 wheel，Windows / Linux 都有预编译包，不需要另起服务。
+# 注意：pricing.count_pages 仍然**只用标准库**解析 PDF —— 那条路要的是
+# 「绝不抛异常、绝不加依赖」（它在学生每次上传时都跑），与这里是两件事。
+pypdfium2==5.15.2
