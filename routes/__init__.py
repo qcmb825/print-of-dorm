@@ -25,6 +25,8 @@ from . import pay_qr
 # 都写在 routes/lottery.py 模块头。它只动 lotteries / lottery_entries 两张
 # 自己的新表，不碰订单与计费，所以排在最后即可。
 from . import lottery
+# doc_preview 是预设样张的临时链接（见 routes/doc_preview.py 开头那三条边界）。
+from . import doc_preview
 
 BLUEPRINTS = (
     account.bp,
@@ -51,6 +53,11 @@ BLUEPRINTS = (
     bot_hint.bp,
     pay_qr.bp,
     lottery.bp,
+    # doc_preview 是预设样张的**临时链接**（/d/<token>，十分钟、不需要登录、
+    # 只发渲染好的图片）。它和 order_options 里的 /api/preset-doc 是两条链路：
+    # 那条给登录用户的 pdf.js 用（必须返回原始 PDF），这条给 QQ 点进来的人看。
+    # 排在最后：它不依赖任何别的路由。
+    doc_preview.bp,
 )
 
 

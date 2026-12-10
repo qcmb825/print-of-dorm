@@ -47,12 +47,14 @@ import pricing
 
 from config import (BATCH_ORDER_MAX_FILES,
                     ORDER_SOURCE_BOT, PICKUP_NOTIFY_MAX_AGE_HOURS, PRESET_DOC_FOLDER,
-                    ROLE_USER, ST_DONE, ST_PENDING, ST_PRINTING, ST_READY, ST_UNCLAIMED, ST_UNPRICED,
-                    STATUS_ACTIVE, STATUS_DISABLED, TICKET_BODY_MAX, TICKET_CLOSED,
-                    TICKET_MAX_OPEN, TICKET_SUBJECT_MAX, logger)
+                    ROLE_USER, SITE_URL, ST_DONE, ST_PENDING, ST_PRINTING, ST_READY,
+                    ST_UNCLAIMED, ST_UNPRICED, STATUS_ACTIVE, STATUS_DISABLED,
+                    TICKET_BODY_MAX, TICKET_CLOSED, TICKET_MAX_OPEN, TICKET_SUBJECT_MAX,
+                    logger)
 from db import db_conn, find_preset
 from security import client_ip, hit_limit, rate_limited, security_event
 from utils import parse_copies, resolve_contained_file
+from .doc_preview import make_token
 from .estimate import (_group_item_label, _group_item_log, _saved_duplex_and_copies,
                        commit_prepared_group, discard_prepared, pages_for_pending,
                        store_pending_file, validate_order_groups)
@@ -445,6 +447,44 @@ def api_bot_preset_doc(pid):
     resp.headers['X-Doc-Page'] = str(page)
     #    不要让它被中间层缓存：管理员随时可以换掉这份文档，而图片没有任何
     #    版本标识可以进 URL（预设表没有 version 列），缓存住就只能靠用户自己清。
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+@bp.get('/api/bot/preset-doc/<int:pid>/grid')
+def api_bot_preset_doc_grid(pid):
+    """九合一：前 9 页缩成一格一页拼成**一张**图，一屏看完。
+
+    为什么换掉「一页一条消息」：六条消息发下去，学生还是不知道「这份东西整体
+    长什么样」，而手机上连着六张图只是刷屏。一张九合一解决的是同一个问题，
+    代价只有一条消息。
+
+    **超过 9 页的部分不在这里发**：响应头 `X-Doc-Link` 给一个十分钟的临时链接，
+    那边能一页页翻，而且只能看不能存（见 routes/doc_preview.py 的三条边界）。
+    链接用 `config.SITE_URL` 拼，**不用 `request.host_url`** —— app.py 只信任
+    `x-forwarded-for`，反代后面的 host 会是内网地址，学生点开就是个死链。
+    """
+    error = _identify(request.args.get('qq'))
+    if error is not None:
+        return error
+
+    with db_conn() as conn:
+        row = find_preset(conn, pid)
+    if row is None or not row['doc_file']:
+        return jsonify({'code': 404, 'msg': '这条打印服务没有附带文档'}), 404
+    path = resolve_contained_file(PRESET_DOC_FOLDER, row['doc_file'])
+    if path is None:
+        logger.warning('预设文档文件不见了：preset=%s', pid)
+        return jsonify({'code': 404, 'msg': '文档文件不见了，让管理员重新传一次'}), 404
+
+    data = preset_doc_render.render_grid(path)
+    if data is None:
+        return jsonify({'code': 500, 'msg': '这份文档渲染不出来（可能文件坏了）'}), 500
+    pages = preset_doc_render.doc_pages(path) or 1
+    resp = Response(data, mimetype='image/png')
+    resp.headers['X-Doc-Pages'] = str(pages)
+    if pages > preset_doc_render.GRID_MAX_PAGES:
+        resp.headers['X-Doc-Link'] = '%s/d/%s' % (SITE_URL, make_token(pid))
     resp.headers['Cache-Control'] = 'no-store'
     return resp
 

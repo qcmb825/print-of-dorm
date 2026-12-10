@@ -150,6 +150,51 @@ def preset_doc(qq, preset_id, page=1):
     raise ApiError('服务器暂时不可达（%s）' % last_exc)
 
 
+def preset_doc_grid(qq, preset_id):
+    """取「九合一」样张：前 9 页缩成一格一页、拼成**一张**图。
+
+    返回 `(PNG 字节, 总页数, 临时链接或 None)`。
+
+    页数超过九宫格时服务器会在 `X-Doc-Link` 里给一个**十分钟**的链接 ——
+    那个页面能一页页翻，而且只能看不能下载（它只发渲染好的图片，没有 PDF）。
+    链接给不给、发不发由调用方决定：这一步只负责把它带回来。
+    """
+    query = urllib.parse.urlencode({'qq': str(qq)})
+    path = '/api/bot/preset-doc/%d/grid?%s' % (int(preset_id), query)
+    url = config.API_BASE + path
+    headers = {'Authorization': 'Bearer ' + config.BOT_TOKEN}
+    last_exc = None
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(url, headers=headers, method='GET')
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                body = resp.read()
+                raw_pages = resp.headers.get('X-Doc-Pages') or '1'
+                link = (resp.headers.get('X-Doc-Link') or '').strip()
+            try:
+                total = max(1, int(raw_pages))
+            except (TypeError, ValueError):
+                total = 1
+            if body[:8] != b'\x89PNG\r\n\x1a\n':
+                # 九合一永远是 PNG（服务端自己画的）。拿到别的东西说明
+                # 链路中间有人换了内容 —— 与其发一张错图，不如说打不开。
+                raise ApiError('这张样张图取不到，让管理员看看服务器')
+            return body, total, (link or None)
+        except urllib.error.HTTPError as exc:
+            try:
+                payload = json.loads(exc.read().decode('utf-8'))
+                message = str(payload.get('msg') or '这份文档暂时打不开')
+            except (ValueError, UnicodeDecodeError):
+                message = '这份文档暂时打不开（服务器返回了 %s）' % exc.code
+            raise ApiError(message) from exc
+        except (urllib.error.URLError, TimeoutError, OSError,
+                http.client.HTTPException) as exc:
+            last_exc = exc
+            if attempt == 0:
+                time.sleep(2)
+    raise ApiError('服务器暂时不可达（%s）' % last_exc)
+
+
 def _safe_filename(name):
     """把文件名洗成**不会破坏 multipart 表单**的形状。
 

@@ -20,11 +20,21 @@ import io
 
 from config import logger
 
-#   一次最多发几页。手机 QQ 里连发六张已经是「一大片」，再多就该去网页看。
+#   单页发出去时最多几页。手机 QQ 里连发六张已经是「一大片」，再多就该走九合一。
 MAX_PAGES = 6
 #   1.6 倍 ≈ 950px 宽（A4）。手机屏上字看得清，单页 PNG 通常 100–300KB，
 #   远在平台图片大小限制之内。调大只会让发送变慢、看不出差别。
 RENDER_SCALE = 1.6
+
+#    九合一：3×3 一格一页，一眼看完全貌。超过这么多页的部分只能去网页看。
+GRID_COLS = 3
+GRID_ROWS = 3
+GRID_MAX_PAGES = GRID_COLS * GRID_ROWS
+#    每格缩到 420px 宽：整张 1290×1900 上下，手机里放大能看清标题和大致版式，
+#    再大就超过 QQ 对图片的处理尺寸、而且学生只需要「这是个什么」。
+GRID_CELL_WIDTH = 420
+#    格与格之间的缝。纯白底 + 一条灰缝，比加边框更像「一叠纸」而不是「九张卡」。
+GRID_GAP = 2
 
 IMAGE_EXTENSIONS = ('png', 'jpg', 'jpeg')
 
@@ -38,6 +48,12 @@ def is_image(path):
     return _extension(path) in IMAGE_EXTENSIONS
 
 
+def _open_doc(path):
+    import pypdfium2 as pdfium
+    with open(str(path), 'rb') as fh:
+        return pdfium.PdfDocument(io.BytesIO(fh.read()))
+
+
 def doc_pages(path):
     """这份文档有几页。图片恒为 1；读不出来时回 None。
 
@@ -47,10 +63,7 @@ def doc_pages(path):
     if is_image(path):
         return 1
     try:
-        import pypdfium2 as pdfium
-        with open(str(path), 'rb') as fh:
-            doc = pdfium.PdfDocument(io.BytesIO(fh.read()))
-        return len(doc)
+        return len(_open_doc(path))
     except Exception as exc:                      # noqa: BLE001 —— 见上面那段
         logger.warning('预设文档页数读不出：%s', exc.__class__.__name__)
         return None
@@ -71,9 +84,7 @@ def render_page(path, page=1, scale=RENDER_SCALE):
             with open(str(path), 'rb') as fh:
                 return fh.read()
 
-        import pypdfium2 as pdfium
-        with open(str(path), 'rb') as fh:
-            doc = pdfium.PdfDocument(io.BytesIO(fh.read()))
+        doc = _open_doc(path)
         index = int(page) - 1
         if index < 0 or index >= len(doc):
             return None
@@ -84,4 +95,65 @@ def render_page(path, page=1, scale=RENDER_SCALE):
         return out.getvalue()
     except Exception as exc:                      # noqa: BLE001 —— 渲染失败一律收口
         logger.warning('预设文档渲染失败：%s', exc.__class__.__name__)
+        return None
+
+
+def render_grid(path, max_pages=GRID_MAX_PAGES, cell_width=GRID_CELL_WIDTH):
+    """把前几页缩成一格一页、拼成一张「九合一」；失败回 None。
+
+    为什么要这张图：一页一页发的最坏情况是六条消息下去，学生还是不知道
+    「这份东西到底长什么样」。一张九合一是一屏看完，代价只有一条消息。
+
+    页数不足 N 时**留白**而不是缩小格子：格子的位置本身在说话——
+    第 4 格开始是空的，学生一眼就知道这份只有三页，不用去数。
+    """
+    try:
+        from PIL import Image
+        if is_image(path):
+            with open(str(path), 'rb') as fh:
+                single = Image.open(io.BytesIO(fh.read())).convert('RGB')
+            total = 1
+            images = [single]
+        else:
+            doc = _open_doc(path)
+            total = len(doc)
+            images = []
+            for index in range(min(total, max_pages)):
+                # 每页按**自己的宽度**缩到 cell_width：A4 和 300×300 的插图
+                # 会得到不同的高度，下面统一居中贴进格子。
+                width_pt = doc[index].get_size()[0] or 595
+                scale = float(cell_width) / float(width_pt)
+                images.append(doc[index].render(scale=scale).to_pil().convert('RGB'))
+        if not images:
+            return None
+
+        # 格子高度取「A4 比例」与「最高那一页」里较大的那个：混合尺寸时
+        # 不会把某一格压扁，也不会留一条突兀的白边。
+        tallest = max(img.height for img in images)
+        cell_w = max(img.width for img in images)
+        cell_h = max(tallest, int(cell_w * 1.414))
+
+        width = GRID_COLS * cell_w + (GRID_COLS + 1) * GRID_GAP
+        rows_used = (len(images) + GRID_COLS - 1) // GRID_COLS
+        height = max(1, rows_used) * cell_h + (max(1, rows_used) + 1) * GRID_GAP
+        canvas = Image.new('RGB', (width, height), (255, 255, 255))
+        seam = (208, 208, 208)
+        # 先铺横向缝，再铺纵向缝 —— 顺序无所谓，都只画在留白区。
+        for row in range(rows_used + 1):
+            y = row * (cell_h + GRID_GAP)
+            canvas.paste(seam, (0, y, width, y + GRID_GAP))
+        for col in range(GRID_COLS + 1):
+            x = col * (cell_w + GRID_GAP)
+            canvas.paste(seam, (x, 0, x + GRID_GAP, height))
+        for index, img in enumerate(images):
+            row, col = divmod(index, GRID_COLS)
+            left = GRID_GAP + col * (cell_w + GRID_GAP) + (cell_w - img.width) // 2
+            top = GRID_GAP + row * (cell_h + GRID_GAP) + (cell_h - img.height) // 2
+            canvas.paste(img, (left, top))
+
+        out = io.BytesIO()
+        canvas.save(out, format='PNG', optimize=True)
+        return out.getvalue()
+    except Exception as exc:                      # noqa: BLE001
+        logger.warning('预设样张九合一渲染失败：%s', exc.__class__.__name__)
         return None
