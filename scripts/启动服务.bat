@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-title 打印服务 —— 一键启动（网页服务 + QQ 机器人）
+title 打印服务 —— 一键启动（网页服务 + 预览服务 + QQ 机器人）
 
 rem ========================= 配置区（换机器只改这一段） =========================
 set "QQ=1708345662"
@@ -26,15 +26,69 @@ set "QQ_PATH=D:\APP\QQ\QQ.exe"
 set "PYTHON=%ROOT%.venv\Scripts\python.exe"
 rem 本机跑不跑 printbot（QQ 与网页服务之间的桥）。机器人单独放别的机器时改成 0。
 set "START_PRINTBOT=1"
+rem 文件预览服务（kkFileView）：独立 Java 进程，只监听回环 127.0.0.1:660。
+rem 运行目录默认在项目根旁边（仓库外，不进 Git）：..\kkfileview-runtime
+set "KKVIEW_DIR=%ROOT%..\kkfileview-runtime"
+set "KKVIEW_PORT=660"
+rem Java 21+：优先 kkfileview-runtime 自带的 JDK 21，其次本地 .tools，其次 JAVA_HOME，最后 PATH 里的 java
+set "JAVA_EXE="
+if exist "%KKVIEW_DIR%\jdk\bin\java.exe" set "JAVA_EXE=%KKVIEW_DIR%\jdk\bin\java.exe"
+if not defined JAVA_EXE if exist "%ROOT%..\.tools\jdk-21.0.13.1+2\bin\java.exe" set "JAVA_EXE=%ROOT%..\.tools\jdk-21.0.13.1+2\bin\java.exe"
+if not defined JAVA_EXE if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVA_EXE=%JAVA_HOME%\bin\java.exe"
+if not defined JAVA_EXE set "JAVA_EXE=java"
+rem 是否启动 QQ 侧（LLBot + printbot）。启动测试服务.bat 会传入 noqq 置 0。
+set "START_QQ=1"
+if /i "%~1"=="noqq" set "START_QQ=0"
 rem ==============================================================================
 
 echo ============================================
 echo   打印服务 · 一键启动
-echo   网页服务 :%WEB_PORT%    OneBot :%ONEBOT_WS_PORT%    QQ=%QQ%
+echo   网页服务 :%WEB_PORT%    预览服务 :%KKVIEW_PORT%    OneBot :%ONEBOT_WS_PORT%    QQ=%QQ%
 echo ============================================
 echo.
 
-echo [1/4] 网页服务（Flask）...
+echo [1/5] 文件预览服务（kkFileView :%KKVIEW_PORT%）...
+call :probe %KKVIEW_PORT%
+if not errorlevel 1 (
+    echo       已在运行，不重复启动。
+    goto :web_side
+)
+if not exist "%KKVIEW_DIR%\start.bat" (
+    echo       !! 找不到 "%KKVIEW_DIR%\start.bat"
+    echo          请先运行 kkFileView 部署包里的 deploy.bat，或把 KKVIEW_DIR 指向运行目录。
+    echo          预览不可用，继续启动网页服务。
+    goto :web_side
+)
+if not exist "%KKVIEW_DIR%\bin\kkFileView-5.0.3.jar" (
+    echo       !! 找不到 "%KKVIEW_DIR%\bin\kkFileView-5.0.3.jar"
+    echo          预览不可用，继续启动网页服务。
+    goto :web_side
+)
+if /i "%JAVA_EXE%"=="java" (
+    where java >nul 2>&1
+    if errorlevel 1 (
+        echo       !! 未找到 Java 21+，跳过预览服务（网页服务继续启动）。
+        echo          请安装 JDK 21 并设置 JAVA_HOME，或先运行部署包。
+        goto :web_side
+    )
+)
+start "kkFileView %KKVIEW_PORT%" /D "%KKVIEW_DIR%" "%KKVIEW_DIR%\start.bat"
+echo       等它起来（最多 45 秒）...
+set /a tries=0
+:wait_kk
+ping -n 4 127.0.0.1 >nul
+call :probe %KKVIEW_PORT%
+if not errorlevel 1 goto :kk_ready
+set /a tries+=1
+if !tries! lss 15 goto :wait_kk
+echo       !! 45 秒还没起来，预览功能暂不可用；网页服务继续启动。
+goto :web_side
+:kk_ready
+echo       已就绪： http://127.0.0.1:%KKVIEW_PORT%（仅本机回环）
+
+:web_side
+echo.
+echo [2/5] 网页服务（Flask）...
 rem 一律用真实 TCP 连接探测：不解析 netstat 的文本格式（列宽一变就错），
 rem 也不受端口号前缀干扰（8080 与 80801 那种）。
 call :probe %WEB_PORT%
@@ -64,8 +118,13 @@ exit /b 1
 echo       已就绪： http://127.0.0.1:%WEB_PORT%
 
 :qq_side
+if "%START_QQ%"=="0" (
+    echo.
+    echo [3/5] QQ 机器人侧：已按参数 noqq 跳过（LLBot / printbot 不启动）。
+    goto :done
+)
 echo.
-echo [2/4] LLBot（QQ 侧，OneBot 端口 %ONEBOT_WS_PORT%）...
+echo [3/5] LLBot（QQ 侧，OneBot 端口 %ONEBOT_WS_PORT%）...
 call :probe %ONEBOT_WS_PORT%
 if not errorlevel 1 (
     echo       已在运行，跳过启动 LLBot。
@@ -122,7 +181,7 @@ echo       OneBot 服务已就绪。
 
 :start_printbot
 echo.
-echo [3/4] printbot（QQ 与网页服务之间的桥）...
+echo [4/5] printbot（QQ 与网页服务之间的桥）...
 if "%START_PRINTBOT%"=="0" (
     echo       配置里关掉了，跳过。
     goto :done
@@ -146,9 +205,10 @@ echo       已在新窗口启动（关掉那个窗口就是停止 printbot）。
 
 :done
 echo.
-echo [4/4] 完成。要点：
+echo [5/5] 完成。要点：
 echo   · 网页端   http://127.0.0.1:%WEB_PORT%
-echo   · QQ 机器人：在 QQ 里给机器人号 %QQ% 发消息
+echo   · 文件预览服务：仅监听 127.0.0.1:%KKVIEW_PORT%（请勿通过反向代理暴露）
+echo   · QQ 机器人：在 QQ 里给机器人号 %QQ% 发消息（noqq 模式下不启动）
 echo   · QQ 侧模式：%LLBOT_MODE%（换有头模式就改脚本顶部的 LLBOT_MODE=pmhq，
 echo     并先把 QQ 客户端登录成机器人号 %QQ%）
 echo   · 三个窗口（打印服务 / LLBot / printbot）都别关；QQ 掉线后 LLBot 会等重连

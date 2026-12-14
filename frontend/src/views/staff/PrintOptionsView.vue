@@ -34,7 +34,6 @@ import {
   NButton,
   NFormItem,
   NInput,
-  NModal,
   NSelect,
   NSkeleton,
   NSwitch,
@@ -45,7 +44,7 @@ import { printersApi, printOptionsApi, staffPrintOptionsApi } from '@/api/endpoi
 import type { PresetInput, PriceItem, Printer as PrinterEntity, PrintPreset } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import PresetDocViewer from '@/components/PresetDocViewer.vue'
+import FilePreviewDialog, { type PreviewTarget } from '@/components/FilePreviewDialog.vue'
 import PrinterManager from '@/components/PrinterManager.vue'
 import { confirmAction } from '@/composables/feedback'
 import { normalizePrice, shortTime } from '@/utils/format'
@@ -215,11 +214,7 @@ async function submitPreset(): Promise<void> {
 /* ---------- 附带文档 ---------- */
 
 /** 预览弹窗要显示哪一条预设（null = 不显示）。 */
-const docPreview = ref<PrintPreset | null>(null)
-/** 预览组件的重挂计数器：换一条预设、或换过文档之后必须重挂 ——
- *  否则它会把上一条的 canvas 留在屏幕上（组件内部只在 presetId 变化时重载，
- *  而 PDF 的渲染结果是画在 canvas 上的，不重挂就还是上一份的内容）。 */
-const docVersion = ref(1)
+const previewTarget = ref<PreviewTarget | null>(null)
 const docInput = ref<HTMLInputElement | null>(null)
 /** 正在传文档的那条预设 id（null = 没有在传）。 */
 const docUploadingFor = ref<number | null>(null)
@@ -252,7 +247,6 @@ async function onPresetDocPicked(event: Event): Promise<void> {
   try {
     await staffPrintOptionsApi.uploadPresetDoc(presetId, file)
     message.success(`文档已上传 · ${file.name}`)
-    docVersion.value += 1
     await load(true)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '文档上传未生效')
@@ -272,7 +266,6 @@ async function removePresetDoc(item: PrintPreset): Promise<void> {
   try {
     await staffPrintOptionsApi.removePresetDoc(item.id)
     message.success('文档已撤下')
-    docVersion.value += 1
     await load(true)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '撤下未生效')
@@ -493,7 +486,7 @@ onMounted(load)
                   <template #icon><Pencil :size="12" /></template>
                   编辑
                 </NButton>
-                <NButton v-if="item.has_doc" size="tiny" quaternary @click="docPreview = item">
+                <NButton v-if="item.has_doc" size="tiny" quaternary @click="previewTarget = { kind: 'preset', presetId: item.id, title: item.doc_name ?? '附带文档' }">
                   <template #icon><Eye :size="12" /></template>
                   预览文档
                 </NButton>
@@ -581,26 +574,7 @@ onMounted(load)
     <!-- 打印机仍由父页统一回读，保持顶部刷新与操作后的加载语义。 -->
     <PrinterManager :printers="printers" :loading="loading" :reload="load" />
 
-    <!-- 文档预览。管理端先看一眼自己传上去的是什么 —— 学生端看到的是同一份
-         （同一个接口、同一个渲染组件），所以这里能过，那边就能过。 -->
-    <NModal
-      :show="docPreview !== null"
-      preset="card"
-      :bordered="false"
-      class="max-w-[860px]"
-      :title="docPreview ? `文档预览 · ${docPreview.doc_name ?? ''}` : '文档预览'"
-      @update:show="(value: boolean) => { if (!value) docPreview = null }"
-    >
-      <!-- :key 带上 docVersion：换过文档之后必须重挂，否则 canvas 上留着的
-           还是上一份的内容（组件只在 presetId 变化时重载）。 -->
-      <PresetDocViewer
-        v-if="docPreview"
-        :key="`${docPreview.id}-${docVersion}`"
-        :preset-id="docPreview.id"
-        :doc-name="docPreview.doc_name ?? null"
-        :doc-kind="docPreview.doc_kind ?? null"
-        :width="760"
-      />
-    </NModal>
+    <!-- 文档预览（统一走 kkFileView 代理）：管理端先看一眼自己传上去的是什么。 -->
+    <FilePreviewDialog :target="previewTarget" @close="previewTarget = null" />
   </div>
 </template>

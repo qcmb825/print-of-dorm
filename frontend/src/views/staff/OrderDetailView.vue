@@ -12,7 +12,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Download, FileWarning, Printer, RefreshCw } from '@lucide/vue'
+import { ArrowLeft, Download, Eye, FileWarning, Printer, RefreshCw } from '@lucide/vue'
 import { NAlert, NButton, NSkeleton, NTimeline, NTimelineItem, useMessage } from 'naive-ui'
 import { ApiError } from '@/api/client'
 import { staffOrderApi } from '@/api/endpoints'
@@ -26,6 +26,7 @@ import {
   type PrinterStatus,
 } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
+import FilePreviewDialog, { type PreviewTarget } from '@/components/FilePreviewDialog.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PrintDispatchDialog from '@/components/PrintDispatchDialog.vue'
 import RoleTag from '@/components/RoleTag.vue'
@@ -65,6 +66,8 @@ const logs = ref<OrderLog[]>([])
 const loading = ref(false)
 /** 正在下载的那一份文件 id（一单多文件时要能看出是哪一个在转圈）。 */
 const downloadingId = ref<number | null>(null)
+/** 当前打开预览的目标文件（null = 弹窗关闭）。 */
+const previewTarget = ref<PreviewTarget | null>(null)
 
 const currentUserId = computed(() => auth.user?.id ?? 0)
 
@@ -511,6 +514,15 @@ onMounted(() => {
                   v-if="file.exists"
                   size="tiny"
                   quaternary
+                  :title="`预览「${file.filename}」`"
+                  @click="previewTarget = { kind: 'order', orderId: order.id, fileId: file.id, title: file.filename }"
+                >
+                  <template #icon><Eye :size="13" /></template>
+                </NButton>
+                <NButton
+                  v-if="file.exists"
+                  size="tiny"
+                  quaternary
                   :loading="downloadingId === file.id"
                   :title="`下载「${file.filename}」`"
                   @click="download(file.id, file.filename, file.size ?? undefined)"
@@ -614,5 +626,6 @@ onMounted(() => {
       @close="printTarget = null"
       @dispatched="onPrintDispatched"
     />
+  <FilePreviewDialog :target="previewTarget" @close="previewTarget = null" />
   </div>
 </template>

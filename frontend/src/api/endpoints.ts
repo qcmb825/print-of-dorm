@@ -41,6 +41,7 @@ import type {
   PriceTableResponse,
   PrefsResponse,
   PricePreviewResponse,
+  PreviewTicketResponse,
   PriceRulesInput,
   PresetOrderRequest,
   PrintOptionsResponse,
@@ -157,6 +158,20 @@ export interface ProfilePayload {
 }
 
 /* 订单：学生端 */
+/** 文件预览（kkFileView 代理）。浏览器永远不直连 kkFileView，
+ *  只拿后端签好的短时票据，再让 iframe 指向票据对应的代理入口。 */
+export const previewApi = {
+  /** 订单里某一份文件的预览票据。学生只能看自己的单，管理员可看所有。 */
+  orderFile: (orderId: number, fileId: number) =>
+    get<PreviewTicketResponse>(`/api/preview/ticket/order/${orderId}/file/${fileId}`),
+  /** 预设打印服务附带文档的预览票据（登录即可看）。 */
+  presetDoc: (presetId: number) =>
+    get<PreviewTicketResponse>(`/api/preview/ticket/preset/${presetId}`),
+  /** 预上传文件（还没下单）的预览票据：只能预览本人的预上传文件。 */
+  pendingFile: (fileToken: string) =>
+    get<PreviewTicketResponse>(`/api/preview/ticket/pending/${encodeURIComponent(fileToken)}`),
+}
+
 export const orderApi = {
   upload: (
     file: File,

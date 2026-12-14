@@ -5,6 +5,8 @@
 """
 from . import (account, admin, announcements, bot, bot_hint, history, order_options, orders,
                price_table, printers, tickets)
+# preview 是文件预览（kkFileView 代理）：票据、内部源文件与代理层。
+from . import preview
 # password_reset 是「忘记密码」（学号 -> QQ 邮箱验证码 -> 换新密码）。
 # 它和 account 是两条独立的链（这条路不需要登录），所以单独一个模块，
 # 只在 BLUEPRINTS 里排在 account 之后，见 routes/password_reset.py 开头那段。
@@ -58,6 +60,8 @@ BLUEPRINTS = (
     # 那条给登录用户的 pdf.js 用（必须返回原始 PDF），这条给 QQ 点进来的人看。
     # 排在最后：它不依赖任何别的路由。
     doc_preview.bp,
+    # preview 同样不依赖别的路由，排最后即可。
+    preview.bp,
 )
 
 

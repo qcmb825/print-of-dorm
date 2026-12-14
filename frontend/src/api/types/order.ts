@@ -384,3 +384,13 @@ export interface OrderDetailResponse extends ApiEnvelope {
   order: OrderDetail
   logs: OrderLog[]
 }
+
+/** 文件预览票据。后端签好的短时票据与代理入口 URL。 */
+export interface PreviewTicketResponse extends ApiEnvelope {
+  ticket: string
+  filename: string
+  /** 相对站点根的 iframe 地址（/api/preview/kk/<ticket>/onlinePreview?...） */
+  url: string
+  /** 预览提示（例如 Word 文档由 LibreOffice 渲染的说明），空/缺省就不显示。 */
+  notice?: string
+}

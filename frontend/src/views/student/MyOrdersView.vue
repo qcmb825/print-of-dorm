@@ -3,7 +3,7 @@
  *  自动刷新用 useIntervalFn，并在页面不可见时暂停 —— 后台标签页不该继续发请求。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
-import { Clock, Inbox, RefreshCw, Trash2 } from '@lucide/vue'
+import { Clock, Eye, Inbox, RefreshCw, Trash2 } from '@lucide/vue'
 import { NButton, NSkeleton, NSwitch } from 'naive-ui'
 import { ApiError } from '@/api/client'
 import { authApi, orderApi } from '@/api/endpoints'
@@ -11,6 +11,7 @@ import { DUPLEX_LABELS, type Order, type SitePickup } from '@/api/types'
 import StatusTag from '@/components/StatusTag.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatCell from '@/components/StatCell.vue'
+import FilePreviewDialog, { type PreviewTarget } from '@/components/FilePreviewDialog.vue'
 import {
   COLOR_TYPE_LABEL,
   STATUS_COLOR_VAR,
@@ -29,6 +30,8 @@ import { confirmAction, notify } from '@/composables/feedback'
 import { pulseDecor, useValueTick } from '@/composables/motion'
 
 const orders = ref<Order[]>([])
+/** 当前打开预览的目标文件（null = 弹窗关闭）。 */
+const previewTarget = ref<PreviewTarget | null>(null)
 // 站点取件信息随列表一起到（后端顶层 `site`）。默认全空：卡片块自己判有没有。
 const site = ref<SitePickup>({ pickup_place: null, pickup_hours: null })
 const loading = ref(true)
@@ -407,6 +410,25 @@ async function withdraw(order: Order): Promise<void> {
               {{ order.file_count }} 份 · {{ orderFileNames(order).join(' / ') }}
             </p>
 
+            <!-- 文件预览入口：每份文件一个小按钮（一单多文件逐份预览）。
+                 只对真有文件（非预设单）的订单显示。 -->
+            <div
+              v-if="order.files?.length && !order.preset_content"
+              class="mt-1.5 flex flex-wrap items-center gap-1.5"
+            >
+              <NButton
+                v-for="(file, index) in order.files"
+                :key="file.id"
+                size="tiny"
+                quaternary
+                :title="`预览「${file.filename}」`"
+                @click="previewTarget = { kind: 'order', orderId: order.id, fileId: file.id, title: file.filename }"
+              >
+                <template #icon><Eye :size="12" /></template>
+                {{ order.files.length > 1 ? `预览 ${index + 1}` : '预览' }}
+              </NButton>
+            </div>
+
             <!-- ② 规格标签：左强调边的小条，不是药丸。它们说的是"这份文件怎么打"，
                  所以紧跟在文件名下面。 -->
             <div class="mt-2 flex flex-wrap gap-1.5">
@@ -545,5 +567,10 @@ async function withdraw(order: Order): Promise<void> {
       </li>
     </TransitionGroup>
     </Transition>
+
+    <FilePreviewDialog
+      :target="previewTarget"
+      @close="previewTarget = null"
+    />
   </div>
 </template>

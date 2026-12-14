@@ -1097,6 +1097,35 @@ DEBUG_MODE = env_bool('DEBUG', False)
 
 
 
+# ==================== 文件预览（kkFileView） ====================
+# 预览服务是仓库外的独立 Java 进程，只监听回环 127.0.0.1:660；
+# 浏览器永远只经 Flask 的 /api/preview/kk/<ticket>/... 代理访问它。
+# 这里只放「怎么连它」与服务开关，不放任何允许外部直连的地址。
+PREVIEW_ENABLED = env_bool('PREVIEW_ENABLED', True)
+
+KKFILEVIEW_BASE_URL = os.getenv('KKFILEVIEW_BASE_URL', 'http://127.0.0.1:660').strip().rstrip('/')
+
+KKFILEVIEW_KEY = os.getenv('KKFILEVIEW_KEY', '').strip()
+
+# kkFileView 拉取源文件时访问的 Flask 地址。默认与 KKFILEVIEW_BASE_URL 同机回环；
+# 端口与 HOST/PORT 保持一致（用环境变量覆盖，改端口时记得一起改）。
+PREVIEW_INTERNAL_BASE_URL = os.getenv(
+    'PREVIEW_INTERNAL_BASE_URL',
+    'http://127.0.0.1:%d' % env_int('PORT', 8080),
+).strip().rstrip('/')
+
+# 预览票据有效期（秒）与代理请求超时（秒）
+PREVIEW_TICKET_TTL_SECONDS = max(60, env_int('PREVIEW_TICKET_TTL_SECONDS', 1800))
+PREVIEW_PROXY_TIMEOUT = max(5, env_int('PREVIEW_PROXY_TIMEOUT', 120))
+
+# DOCX 预览兼容性处理：WPS/Word 生成的文档常带 <w:docGrid w:type="lines">，
+# LibreOffice 处理「文档网格 + 固定行距 + 表格行高」时可能比 Word 多撑出分页。
+# 开启后只对**预览副本**做两项兼容性规范化（原文件不变）：
+#   ① docGrid 的 type 从 lines 规范为 default；
+#   ② Word 浮动表格按 tblpX 还原为内联缩进，对齐 Word 的页边距布局。
+PREVIEW_DOCX_NORMALIZE_GRID = env_bool('PREVIEW_DOCX_NORMALIZE_GRID', True)
+
+
 # 启动服务
 #
 # 这里为什么要单独做一段端口自检：

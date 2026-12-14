@@ -28,6 +28,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Box,
   CircleCheck,
+  Eye,
   FileText,
   Hash,
   History,
@@ -43,7 +44,7 @@ import {
 } from '@lucide/vue'
 import PageHeader from '@/components/PageHeader.vue'
 import DotsProgress from '@/components/DotsProgress.vue'
-import PresetDocViewer from '@/components/PresetDocViewer.vue'
+import FilePreviewDialog, { type PreviewTarget } from '@/components/FilePreviewDialog.vue'
 import PriceTableDialog from '@/components/PriceTableDialog.vue'
 import StageHead from '@/components/StageHead.vue'
 import {
@@ -51,7 +52,6 @@ import {
   NFormItem,
   NInput,
   NInputNumber,
-  NModal,
   NRadioButton,
   NRadioGroup,
   NSelect,
@@ -329,7 +329,6 @@ function reset(): void {
   remark.value = ''
   presetId.value = null
   mode.value = 'file'
-  presetDocOpen.value = false
   // formTouched 一起复位：applyDefaults 只在没动过表单时才生效，不复位的话
   // 「再下一单」的兜底路径（跳转失败留在原地）里，表单会沿用上一单的手改值，
   // 而提示还写着「已按默认参数预填」—— 那句话就成了假的。
@@ -409,7 +408,7 @@ function onItemChange(): void {
 const priceTableOpen = ref(false)
 
 /** 预设附带文档的预览弹窗（null = 不显示）。 */
-const presetDocOpen = ref(false)
+const previewTarget = ref<PreviewTarget | null>(null)
 
 /** 试算的输入变了就重算。**350ms 防抖**：份数是数字输入框，
  *  连点上下箭头会一秒打出七八个请求，而每一次都要服务端读一遍文件页数。 */
@@ -1160,7 +1159,7 @@ onMounted(async () => {
             size="tiny"
             quaternary
             class="mt-1.5"
-            @click="presetDocOpen = true"
+            @click="previewTarget = { kind: 'preset', presetId: selectedPreset.id, title: selectedPreset.doc_name ?? '附带文档' }"
           >
             <template #icon><ScanEye :size="12" /></template>
             <!-- doc_name 是可空的显示名（服务端不会拿它判「有没有」）——
@@ -1249,6 +1248,17 @@ onMounted(async () => {
                 </template>
               </p>
             </div>
+            <NButton
+              v-if="row.status === 'ready' && row.token"
+              size="tiny"
+              quaternary
+              :disabled="submitting"
+              :title="`预览「${row.name}」`"
+              @click="previewTarget = { kind: 'pending', fileToken: row.token as string, title: row.name }"
+            >
+              <template #icon><Eye :size="13" /></template>
+              预览
+            </NButton>
             <NButton
               size="tiny"
               quaternary
@@ -1549,24 +1559,10 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 预设附带文档：**在线看**，页面里没有下载入口（见 PresetDocViewer 开头那段）。
-         用 NModal 而不是抽屉：文档是「看一眼就关」的东西，抽屉会让人以为它是个工作区。 -->
-    <NModal
-      :show="presetDocOpen"
-      preset="card"
-      :bordered="false"
-      class="max-w-[860px]"
-      :title="selectedPreset?.doc_name ? `附带文档 · ${selectedPreset.doc_name}` : '附带文档'"
-      @update:show="(value: boolean) => (presetDocOpen = value)"
-    >
-      <PresetDocViewer
-        v-if="selectedPreset"
-        :key="selectedPreset.id"
-        :preset-id="selectedPreset.id"
-        :doc-name="selectedPreset.doc_name ?? null"
-        :doc-kind="selectedPreset.doc_kind ?? null"
-        :width="740"
-      />
-    </NModal>
+    <!-- 预设附带文档预览（统一走 kkFileView 代理）。 -->
+    <FilePreviewDialog
+      :target="previewTarget"
+      @close="previewTarget = null"
+    />
   </div>
 </template>

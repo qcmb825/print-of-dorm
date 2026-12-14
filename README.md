@@ -90,6 +90,21 @@
 
 ## 📌 版本
 
+**v3.2（文件预览）**—— 接入独立 Java 预览服务 **kkFileView 5.0.3**，为订单文件、预设附带文档和下单页预上传文件提供在线预览：
+
+- **统一预览弹窗**：学生端「我的订单」、下单页已选文件、管理端「订单详情」、预设管理页的文档都带「预览」按钮；
+  弹窗内嵌预览页面，支持 PDF / Word（doc、docx）/ 图片等常用格式；Word 文档在底部以小字提示由 LibreOffice 渲染、版式可能与 Word 略有差异。
+- **回环隔离与票据代理**：kkFileView 只监听 `127.0.0.1:660`，浏览器永远只访问 Flask 的 `/api/preview/kk/<ticket>/...`；
+  票据是 HMAC 签名、绑定用户 / 目标文件 / 过期时间（默认 1800 秒）；内部源文件接口只允许回环来源并校验签名与文件名。
+- **代理安全**：只放行在线预览相关的读取路径，拒绝上传 / 删除 / 建目录 / 队列任务 / 管理端点；`onlinePreview` 的 `url`
+  由服务端按票据生成，`getCorsFile` 只允许当前票据自己的源文件与转换产物，防止被当成任意 URL 的 SSRF 预览器；响应中的 `kk.key` 会被剥离。
+- **DOCX 兼容性规范化（只作用于预览副本）**：把 `docGrid type=lines` 规范为 `type=default`，并把 Word 浮动表格
+  `tblpPr` 按 `tblpX` 换算为内联 `tblInd`，使 LibreOffice 的分页与表格水平位置尽量对齐 Word；原上传文件不变，全程不依赖 Microsoft Office。
+- **启动集成**：`scripts/启动服务.bat` 会先拉起 kkFileView（:660）再拉起 Flask；新增 `scripts/启动测试服务.bat`（`noqq`
+  模式，不启动 QQ 机器人侧）；`停止服务.bat` / `stop_services.ps1` 会一并停掉预览服务。
+- **部署包（仓库外）**：`kkFileView-deploy-package/` 含编译好的 jar、LibreOfficePortable、**随包 JDK 21**、配置模板与一键部署脚本
+  `deploy.bat`；目标服务器无需预装 Java / Office，双击即可装载；仓库本身不提交大体积源码和二进制（详见下方「文件预览服务（kkFileView）部署」）。
+
 **v3.1**（2026-11-23）—— 功能没动，动的是**整套前端视觉语言**（「日间勘测终端」，设计推演见随包分发的 `HANDOFF.md` 与 `DESIGN-ENDFIELD.md`）：
 
 - **色彩**：暖纸底 + 琥珀（仅承载深色内容的面）+ 古铜（线/字/描边）+ 暖墨；33 条对比度
@@ -249,6 +264,20 @@
 - 金额一律按「最多两位小数的十进制字符串」处理（`config.PRICE_RE`），不用浮点做校验
 - 老库里遗留的历史订单金额为空，显示为「未计费」，状态照旧走，不会被强制迁到待计费
 - 看板汇总「待计费单数」与「累计计费金额」
+
+</td>
+</tr>
+<tr>
+<td><b>文件预览</b></td>
+<td>
+
+- 订单文件、预设附带文档、下单页已上传的预上传文件均可在网页内在线预览（PDF / Word / 图片等）
+- 学生端「我的订单」与下单页、管理端「订单详情」与预设管理页都有「预览」按钮；弹窗支持新窗口打开
+- 预览由独立进程 **kkFileView 5.0.3** 渲染，只监听 `127.0.0.1:660`；浏览器只访问 Flask 代理 `/api/preview/kk/<ticket>/...`
+- 预览票据绑定登录用户与目标文件、限时有效；学生只能预览自己的订单文件，管理员可看全部；预设文档登录可看
+- Word 预览底部有小字提示「由 LibreOffice 渲染，版式与分页可能与 Microsoft Word 略有差异」
+- DOCX 预览会对**预览副本**做网格与浮动表格规范化以尽量贴近 Word 的分页和表格位置，原文件不变
+- 预览不可用（服务未启动 / 未配置）时只影响预览按钮，不影响下单、下载、计费等主流程
 
 </td>
 </tr>
@@ -648,6 +677,86 @@ Linux 上用 systemd 写一个 `.service`，`ExecStart` 指向 `.venv/bin/python
 
 ---
 
+## 🖨️ 文件预览服务（kkFileView）部署
+
+订单文件、预设附带文档、下单页已预上传文件都可以在网页里在线预览。预览由独立 Java 服务
+**kkFileView 5.0.3** 渲染，它**只监听 `127.0.0.1:660`**（回环地址）；浏览器永远只访问 Flask
+（8080）的 `/api/preview/kk/<ticket>/...` 代理，由服务端签发短时票据并校验归属，**不会把 660
+暴露给前端或反向代理**。
+
+> 仓库本身不提交 kkFileView 源码、jar 和 LibreOffice（体积约 1.2GB），也不提交编译产物；
+> 它们留在仓库外的 `kkFileView-deploy-package/`（本地打好的快速部署包）里。
+
+### 1. 服务器前置条件
+
+- Windows 服务器（与打印服务一致；Linux 需要自行调整启停脚本与 LibreOffice 路径）
+- **部署包已自带 JDK 21 与 LibreOfficePortable**，服务器无需另外安装 Java 或 Microsoft Office
+- 整个部署包约 1.6GB（jar 约 400MB + LibreOffice 约 800MB + JDK 约 330MB），请预留磁盘空间
+- 打印服务 `print-of-dorm` 已按「快速开始」装好 Python 依赖，并准备好 `.env`
+
+### 2. 装载 kkFileView 预览服务
+
+**方式 A（推荐）：用本地快速部署包**
+
+把 `kkFileView-deploy-package/` 整个目录拷到服务器上，放在与 `print-of-dorm` **同级**的位置，例如：
+
+```
+D:\print-service\
+├── print-of-dorm\
+├── kkFileView-deploy-package\
+│   ├── bin\kkFileView-5.0.3.jar
+│   ├── LibreOfficePortable\
+│   ├── jdk\                     # 随包 JDK 21（Temurin）
+│   ├── config\application.properties.example
+│   ├── deploy.bat / deploy.ps1
+│   ├── start.bat / stop.bat
+│   └── firewall-block-660.bat
+```
+
+然后在该目录双击 `deploy.bat`。脚本会：
+
+1. 检查打印服务目录，使用部署包自带的 JDK 21（`jdk\bin\java.exe`）；
+2. 在 `print-of-dorm` 同级创建运行目录 `kkfileview-runtime/`，复制 jar、LibreOfficePortable、jdk、启停脚本；
+3. 生成 `kkfileview-runtime/config/application.properties`：**只监听 `127.0.0.1`、端口 660**，
+   随机生成 `kk.key` 并写入（重复执行会复用已有 key）；
+4. 把 `PREVIEW_ENABLED=true`、`KKFILEVIEW_BASE_URL=http://127.0.0.1:660`、`KKFILEVIEW_KEY=<同一个 key>`
+   写入 `print-of-dorm/.env`（如果 `.env` 不存在会先复制一份 `.env.example`）。
+
+**方式 B：从源码自行编译**
+
+仅在不使用快速部署包时需要：在服务器上准备 JDK 21 + Maven，用 kkFileView 5.0.3 源码执行 `mvn -q -pl server -DskipTests package`，
+把 `server/target/kkFileView-5.0.3.jar` 与 `server/LibreOfficePortable` 放入 `kkfileview-runtime/`，
+再用部署包里的配置模板生成 `config/application.properties`；`.env` 的预览三项按上面写法手填。
+
+### 3. 启动与验证
+
+- 本地测试（不启动 QQ 机器人）：双击 `scripts\启动测试服务.bat`（等价于 `启动服务.bat noqq`）
+- 完整启动：双击 `scripts\启动服务.bat`（会先拉起 kkFileView :660，再拉起 Flask :8080，再拉起 QQ 侧）
+- 停止：`scripts\停止服务.bat`（或运行 `kkfileview-runtime\stop.bat` 单独停预览）
+
+启动后验证：
+
+- `http://127.0.0.1:660/` 能在本机打开（浏览器只在服务器本机调试用；不要对外暴露）
+- 登录网页端，在「我的订单」或管理端「订单详情」点文件旁的「预览」按钮，能正常显示 PDF / 图片 / Word
+- 安全自检：用局域网 IP 访问 `http://<服务器IP>:660` 应不可达；未登录访问 `/api/preview/...` 应返回 401
+
+### 4. 安全约定（务必遵守）
+
+- **禁止在 Nginx 等反向代理里为 660 添加 location 或端口转发**；只代理打印服务的 8080
+- 可选：以管理员身份运行 `kkFileView-deploy-package\firewall-block-660.bat`，在 Windows 防火墙层阻断 660 入站
+- `kkFileView-runtime/config/application.properties` 里的 `server.address` 保持 `127.0.0.1`；
+  `kk.key` 必须与 `.env` 的 `KKFILEVIEW_KEY` 一致，只存在于服务端，不进入前端
+- 预览代理只放行在线预览的读取路径，拒绝上传 / 删除 / 建目录 / 队列任务 / 管理端点；内部源文件接口只允许回环访问
+
+### 5. 升级 / 重装
+
+- 更新打印服务代码后，**不需要重新打包或重新编译 kkFileView**；预览的 Word 规范化、票据与代理逻辑都在 Flask 侧
+- 重新执行 `deploy.bat` 可复用已有 `kk.key` 与运行目录，不会破坏现有 `.env`
+- 若需清空预览转换缓存：停掉预览服务后删除 `kkfileview-runtime/file/` 下的缓存文件即可（会自动重建）
+
+
+---
+
 ## ⚙️ 配置项
 
 全部通过 `.env` 注入，**优先级：系统环境变量 > `.env` 文件 > 代码里的默认值**。
@@ -679,6 +788,13 @@ Linux 上用 systemd 写一个 `.service`，`ExecStart` 指向 `.venv/bin/python
 | `LOG_CONSOLE` | `true` | 是否同时输出到控制台。服务化运行（NSSM / systemd）时建议改 `false` |
 | `LOG_DIR` | `<DATA_DIR>/logs` | 日志目录。跟着 DATA_DIR 走 —— 日志是要跟数据一起带走的那份 |
 | `LOG_MAX_BYTES` / `LOG_BACKUP_COUNT` | `5MB` / `10` | 日志轮转大小与保留份数 |
+| `PREVIEW_ENABLED` | `true` | 文件预览总开关。关掉后订单文件 / 预设文档 / 预上传文件的预览按钮返回 503 提示，其余功能不受影响 |
+| `KKFILEVIEW_BASE_URL` | `http://127.0.0.1:660` | kkFileView 的回环地址；**必须保持 `127.0.0.1`，不要填 `0.0.0.0` 或局域网地址** |
+| `KKFILEVIEW_KEY` | 空 | 与 kkFileView 侧 `kk.key` 相同的共享密钥（由 `deploy.bat` 生成并写入 `.env`）；留空时预览接口返回 503 |
+| `PREVIEW_TICKET_TTL_SECONDS` | `1800` | 预览票据有效期（秒）。票据绑定用户与目标文件，过期需重新点预览 |
+| `PREVIEW_PROXY_TIMEOUT` | `120` | Flask 向 kkFileView 转发预览请求的超时（秒） |
+| `PREVIEW_DOCX_NORMALIZE_GRID` | `true` | 仅作用于 DOCX **预览副本**的兼容性规范化：`docGrid lines→default`、Word 浮动表格按 `tblpX` 还原为内联缩进；原文件不变 |
+| `PREVIEW_INTERNAL_BASE_URL` | `http://127.0.0.1:<PORT>` | kkFileView 拉取源文件时访问的 Flask 回环地址；一般不用改 |
 | `PRINTER_TIMEOUT` / `PRINTER_RETRIES` / `PRINTER_MEDIA_*` | 见 `.env.example` | **打印机下发**的通用项（超时/重试/纸型映射，2026-11 起）。打印机本体是**网页端配置的数据库实体**（「打印选项 → 打印机」，有几台配几台、每单手选），`.env` 里没有任何开关——一项都不配只影响这三类默认值 |
 
 内置超级管理员也在 `.env` 里配置，共 5 项：`SUPER_ADMIN_NICKNAME`、`SUPER_ADMIN_PASSWORD`、
@@ -731,6 +847,11 @@ Linux 上用 systemd 写一个 `.service`，`ExecStart` 指向 `.venv/bin/python
 | `POST` | `/api/order/<id>/release` | 接单人 / 超管 | 放弃接单，退回待接单池（金额保留） |
 | `PUT` | `/api/order/<id>/status` | 管理员 | 更新订单状态（普通管理员只能改自己接的单；不接受待计费） |
 | `GET` | `/api/order/<id>/detail` | 管理员 | 订单详情 / 时间线（含 `order_logs` 的操作留痕） |
+| `GET` | `/api/preview/ticket/order/<order_id>/file/<file_id>` | 登录 | 申领订单某份文件的**预览票据**：票据 HMAC 签名、绑定用户 / 订单文件 / 过期时间；学生只能领自己的单，管理员可领全部。响应含 `ticket`、`filename`、`url`（iframe 地址），Word 文档还带 `notice` 小字提示 |
+| `GET` | `/api/preview/ticket/preset/<preset_id>` | 登录 | 申领预设附带文档的预览票据（登录即可看，需该预设确实有文档） |
+| `GET` | `/api/preview/ticket/pending/<token>` | 登录 | 申领预上传文件（还没下单）的预览票据，仅能领取本人 `.pending` 目录下的 `file_token` |
+| `GET` | `/api/preview/kk/<ticket>/...` | 登录 + 票据 | **预览代理**：校验当前用户与票据一致后转发到回环 kkFileView；只放行 `onlinePreview` / `getCorsFile` / pdf.js 静态资源等读取路径；`onlinePreview` 的源 URL 与 `getCorsFile` 的 `urlPath` 由服务端按票据构造，不接受任意 URL；响应会剥离 `kk.key` |
+| `GET` | `/api/preview-source/<ticket>/<filename>` | 仅回环 + 票据 | **内部源文件接口**：只接受来自 `127.0.0.1` 的 kkFileView 请求；校验票据与文件名后返回文件；对 `.docx` 返回**预览副本**（网格 / 浮动表格规范化），原文件不变 |
 | `GET` | `/api/order/<id>/download` | 接单人 / 超管 | 下载订单文件 |
 | `GET`/`POST`/`PUT`/`DELETE` | `/api/admin/printers*` | 管理员 | **打印机管理**（数据库实体）：增删改启停 + 表单探测（`POST .../probe`，回协议/端口/队列路径/型号）+ 设备状态（`GET .../status`，逐台在线态，30 秒缓存）。订单台的下发按钮与设备徽标读这里 |
 | `POST` | `/api/order/<id>/print` | 接单人 / 超管 | **下发打印机**：body 带 `printer_id`（**每单手选**发往哪台）与可选的逐份参数覆盖 `params`（黑白/彩色、单/双面——确认框里改，与订单参数的偏离自动写进时间线；份数不在覆盖之列），文件排进该台的进程内串行队列，后台线程发往内网打印机。成功自动转「打印中」；已成功下发过的单要带 `force=1` 才接受重发（防多印，换台也一样）；失败写在订单的 `print_error` 里，界面可见；逐台逐次明细（含当次参数快照）落 `print_jobs` |
@@ -883,6 +1004,17 @@ SQLite 单库，共 15 张表：
 </td>
 </tr>
 <tr>
+<td><b>预览服务隔离</b></td>
+<td>
+
+kkFileView 只监听 `127.0.0.1:660`（`server.address=127.0.0.1`），浏览器只能经 Flask 的 `/api/preview/kk/<ticket>/...` 代理访问；
+代理层校验票据签名、过期时间、用户一致性与路径白名单，拒绝 kkFileView 的文件上传 / 删除 / 建目录 / 队列任务 / 管理端点；
+`onlinePreview` 与 `getCorsFile` 的源地址由服务端按票据生成，不接受客户端任意 URL（防 SSRF）；
+内部源文件接口只允许回环来源并做目录包含校验。**禁止在 Nginx 等反向代理中暴露 660 端口**。
+
+</td>
+</tr>
+<tr>
 <td><b>上传滥用</b></td>
 <td>
 
@@ -995,7 +1127,8 @@ print-of-dorm/
 │   ├── history.py         #   历史记录：订单留痕的筛选 / 统计（只读）
 │   ├── bot.py             #   QQ 机器人接口（/api/bot/*，整组走 BOT_TOKEN 闸门）
 │   ├── announcements.py   #   公告
-│   └── tickets.py         #   工单
+│   ├── tickets.py         #   工单
+│   └── preview.py         #   文件预览：预览票据、内部源文件接口、kkFileView 代理、DOCX 预览规范化
 ├── static/
 │   └── app/               # 前端构建产物（入库，Flask 直接托管，部署机不需要 Node）
 ├── frontend/              # 新版前端源码（Vue 3 + TypeScript，只有改界面时才需要动）
@@ -1027,7 +1160,9 @@ print-of-dorm/
 ├── scripts/
 │   ├── probe_printer.py   # 打印机协议探测（下发联动接线前先跑它，见「设成开机自启」一节）
 │   ├── migrate_data_root.py  # 数据目录搬迁（搬文件 + 改库里的绝对路径）
-│   └── 启动服务.bat        # 本机一键起全套：网页服务 → LLBot → printbot（GBK + CRLF，别改编码）
+│   ├── 启动服务.bat        # 本机一键起全套：kkFileView(:660) → 网页服务(:8080) → LLBot → printbot（GBK + CRLF，别改编码）
+│   ├── 启动测试服务.bat    # 等价于「启动服务.bat noqq」：只起 kkFileView + 网页服务，不启动 QQ 机器人侧
+│   └── 停止服务.bat / stop_services.ps1  # 按端口/进程识别并停止：printbot / LLBot / kkFileView / 网页服务
 ├── secrets/               # **整块不进仓库**：真实 .env、几万人的学号姓名导出源
 ├── assets/fonts/          # 数据卡用的字体（随仓库走，部署机不必装字体）
 ├── requirements.txt       # 依赖清单
@@ -1057,6 +1192,9 @@ print-of-dorm/
 │   ├── assets/            #     全站一张的 QQ 机器人二维码
 │   └── logs/              #     业务 / 访问 / 安全日志
 ├── LLBot-CLI-win-x64-v8/  # 本机那份 LLOneBot 安装（打印件之外的独立服务，见 QQ 机器人一节）
+├── kkfileview-runtime/    # 本机 kkFileView 运行目录（仓库外，不进 Git）：bin / config / file 缓存 / log
+├── kkFileView-deploy-package/ # kkFileView 快速部署包（仓库外）：jar + LibreOffice + 自带 JDK 21 + 配置模板 + deploy.bat
+├── kkFileView-5.0.3/      # 本地解压的 kkFileView 源码（仓库外，不进 Git；编译后可删）
 ├── frontend/node_modules/ # 前端依赖（只有改前端时才存在）
 ├── secrets/               # 生产 .env、学号姓名导出源（含明文口令，绝不提交）
 ├── vendor/_retired/       # 退役的 QQ 框架与安装包，留着只是为了查历史，可以整个删掉

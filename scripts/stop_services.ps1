@@ -85,6 +85,8 @@ if (-not $Root.EndsWith('\')) { $Root = "$Root\" }
 
 $WebPort        = Get-LauncherPort 'WEB_PORT' 8080
 $OneBotPort     = Get-LauncherPort 'ONEBOT_WS_PORT' 8085
+$KkViewPort     = Get-LauncherPort 'KKVIEW_PORT' 660
+$KkViewDir      = Get-LauncherSetting 'KKVIEW_DIR' (Join-Path $Root '..\kkfileview-runtime')
 # LLBot 自己的管理页端口，不在 启动服务.bat 的配置区里（用框架默认值）
 $LlbotWebUiPort = 3080
 $LlbotDir       = Get-LauncherSetting 'LLBOT_DIR' (Join-Path $Root 'LLBot-CLI-win-x64-v8')
@@ -93,6 +95,7 @@ $QqPath         = Get-LauncherSetting 'QQ_PATH' ''
 
 $StopPrintbot = $true
 $StopLlbot    = $true
+$StopKkView   = $true
 # pmhq 模式下 QQ 客户端是 LLBot 拉起来的。默认不关它：关掉等于把机器人号退掉登录，
 # 下次启动还得在 QQ 里重新确认一遍。想连 QQ 一起收干净就把这里改成 $true。
 $StopQQ       = $false
@@ -196,6 +199,15 @@ function Get-PrintbotIds {
              Select-Object -ExpandProperty ProcessId)
 }
 
+# kkFileView：监听 660 的进程，或命令行/可执行路径落在 KKVIEW_DIR 里的 java.exe。
+function Get-KkViewIds {
+    $ids = @(Get-PortOwnerIds @($KkViewPort))
+    $ids += @(Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue |
+              Where-Object { $_.CommandLine -and $_.CommandLine -like '*kkFileView*' } |
+              Select-Object -ExpandProperty ProcessId)
+    return @($ids | Where-Object { $_ -gt 0 } | Sort-Object -Unique)
+}
+
 # LLBot：监听 8085 / 3080 的进程，或跑在自己那套目录里的 llbot.exe
 function Get-LlbotIds {
     $ids = @(Get-PortOwnerIds @($OneBotPort, $LlbotWebUiPort))
@@ -292,36 +304,42 @@ Write-Host '============================================'
 Write-Host ''
 
 if ($StopPrintbot) {
-    Stop-Component '[1/5] printbot（QQ 与网页服务之间的桥）...' (Get-PrintbotIds) { Get-PrintbotIds }
+    Stop-Component '[1/6] printbot（QQ 与网页服务之间的桥）...' (Get-PrintbotIds) { Get-PrintbotIds }
 } else {
-    Write-Host '[1/5] printbot：配置里关掉了（$StopPrintbot），跳过。' -ForegroundColor DarkGray
+    Write-Host '[1/6] printbot：配置里关掉了（$StopPrintbot），跳过。' -ForegroundColor DarkGray
 }
 
 if ($StopLlbot) {
-    Stop-Component '[2/5] LLBot（QQ 侧）...' (Get-LlbotIds) { Get-LlbotIds }
+    Stop-Component '[2/6] LLBot（QQ 侧）...' (Get-LlbotIds) { Get-LlbotIds }
 } else {
-    Write-Host '[2/5] LLBot：配置里关掉了（$StopLlbot），跳过。' -ForegroundColor DarkGray
+    Write-Host '[2/6] LLBot：配置里关掉了（$StopLlbot），跳过。' -ForegroundColor DarkGray
+}
+
+if ($StopKkView) {
+    Stop-Component '[3/6] 文件预览服务（kkFileView）...' (Get-KkViewIds) { Get-KkViewIds }
+} else {
+    Write-Host '[3/6] 文件预览服务：配置里关掉了（$StopKkView），跳过。' -ForegroundColor DarkGray
 }
 
 $webIds = @(Get-WebIds)
 if ($webIds.Count -gt 0 -and -not (Test-LooksLikeApp $webIds[0])) {
     Write-Host '      注意：8080 上这个进程的命令行里没有 app.py，确认一下是不是本项目的东西。' -ForegroundColor Yellow
 }
-Stop-Component '[3/5] 网页服务（Flask）...' $webIds { Get-WebIds }
+Stop-Component '[4/6] 网页服务（Flask）...' $webIds { Get-WebIds }
 
 if ($StopQQ) {
     if (-not $QqPath) {
         Write-Host '      !! 读不到 QQ 客户端的路径（启动服务.bat 的配置区里没有 QQ_PATH）；这一项没关。' -ForegroundColor Red
         $script:Failed = $true
     } else {
-        Stop-Component '[4/5] QQ 客户端（pmhq 模式拉起的）...' (Get-QqIds) { Get-QqIds }
+        Stop-Component '[5/6] QQ 客户端（pmhq 模式拉起的）...' (Get-QqIds) { Get-QqIds }
     }
 } else {
-    Write-Host '[4/5] QQ 客户端：按配置保留（要连它一起关就改脚本顶部的 $StopQQ）' -ForegroundColor DarkGray
+    Write-Host '[5/6] QQ 客户端：按配置保留（要连它一起关就改脚本顶部的 $StopQQ）' -ForegroundColor DarkGray
 }
 
 if ($CloseLauncher) {
-    Write-Host '[5/5] 启动脚本那个窗口...'
+    Write-Host '[6/6] 启动脚本那个窗口...'
     $wins = @(Get-LauncherWindowIds)
     if ($wins.Count -eq 0) {
         Write-Host '      没找到（你已经关掉了，或者它压根没开在窗口里）。' -ForegroundColor DarkGray
@@ -345,7 +363,7 @@ if ($CloseLauncher) {
         }
     }
 } else {
-    Write-Host '[5/5] 启动脚本那个窗口：按配置保留' -ForegroundColor DarkGray
+    Write-Host '[6/6] 启动脚本那个窗口：按配置保留' -ForegroundColor DarkGray
 }
 
 Write-Host ''
@@ -360,6 +378,7 @@ if ($script:Failed) {
 
 # 最终判据：端口没人应答才算真关干净（不信进程列表，直接连一次）
 $ports = @($WebPort)
+if ($StopKkView) { $ports += @($KkViewPort) }
 if ($StopLlbot) { $ports += @($OneBotPort, $LlbotWebUiPort) }
 $busy = @()
 foreach ($p in $ports) { if (Test-Port $p) { $busy += $p } }
