@@ -1114,6 +1114,13 @@ PREVIEW_INTERNAL_BASE_URL = os.getenv(
     'http://127.0.0.1:%d' % env_int('PORT', 8080),
 ).strip().rstrip('/')
 
+# 浏览器访问打印服务的外部基地址（例如 https://print.hfut.pro:600）。
+# 预览 HTML 里的 baseUrl / 转换产物地址要由浏览器再请求，必须拼成用户真正能访问、
+# 且与页面同源（同协议、同端口）的地址；只靠 request.host_url 时，反代若丢了端口
+# 或协议（Host 没带 :600、X-Forwarded-Proto 未被信任），会生成错误的 http://域名/...，
+# 结果 iframe 请求到错误端口或被混合内容拦截、预览空白。留空则退回 request.host_url。
+PREVIEW_PUBLIC_BASE_URL = os.getenv('PREVIEW_PUBLIC_BASE_URL', '').strip().rstrip('/')
+
 # 预览票据有效期（秒）与代理请求超时（秒）
 PREVIEW_TICKET_TTL_SECONDS = max(60, env_int('PREVIEW_TICKET_TTL_SECONDS', 1800))
 PREVIEW_PROXY_TIMEOUT = max(5, env_int('PREVIEW_PROXY_TIMEOUT', 120))

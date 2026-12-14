@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 from flask import Blueprint, Response, g, jsonify, request, send_file, stream_with_context
 
@@ -39,8 +39,8 @@ from auth import login_required
 from config import (KKFILEVIEW_BASE_URL, KKFILEVIEW_KEY, PRESET_DOC_FOLDER,
                     PREVIEW_DOCX_NORMALIZE_GRID, PREVIEW_ENABLED,
                     PREVIEW_INTERNAL_BASE_URL, PREVIEW_PROXY_TIMEOUT,
-                    PREVIEW_TICKET_TTL_SECONDS, ROLE_ADMIN, ROLE_SUPER,
-                    SECRET_KEY, UPLOAD_FOLDER, logger)
+                    PREVIEW_PUBLIC_BASE_URL, PREVIEW_TICKET_TTL_SECONDS,
+                    ROLE_ADMIN, ROLE_SUPER, SECRET_KEY, UPLOAD_FOLDER, logger)
 from db import db_conn, files_for_orders, find_preset
 from security import client_ip, security_event
 from utils import resolve_contained_file
@@ -57,6 +57,10 @@ _FORBIDDEN_FIRST_SEGMENTS = frozenset({
 })
 
 _LOOPBACK_ADDRS = frozenset({'127.0.0.1', '::1', '::ffff:127.0.0.1'})
+
+# 访问回环 kkFileView 的请求必须绕过系统/环境代理，否则代理可能把 127.0.0.1:660
+# 的请求改道到外部；与 printer.py 的处理保持一致。
+_NO_PROXY_OPENER = build_opener(ProxyHandler({}))
 
 
 
@@ -583,13 +587,15 @@ def _forward_to_upstream(path_with_query, ticket):
     # 必须给绝对 baseUrl：pdf.js 的 viewer.mjs 会用 new URL(file) 解析 file 参数，
     # 相对地址会抛出异常并退化成 encodeURIComponent()，把 getCorsFile?urlPath=...
     # 整条查询串编进路径，请求变成 .../getCorsFile%3FurlPath... -> kkFileView 404。
+    # 外部基地址优先用显式配置，避免反代丢端口/协议时生成错误的 URL。
+    public_base = PREVIEW_PUBLIC_BASE_URL or request.host_url.rstrip('/')
     headers = {
         'Accept': '*/*',
-        'X-Base-Url': request.host_url.rstrip('/') + '/api/preview/kk/%s/' % ticket,
+        'X-Base-Url': public_base + '/api/preview/kk/%s/' % ticket,
     }
     req = Request(url, headers=headers, method='GET')
     try:
-        upstream = urlopen(req, timeout=PREVIEW_PROXY_TIMEOUT)
+        upstream = _NO_PROXY_OPENER.open(req, timeout=PREVIEW_PROXY_TIMEOUT)
     except HTTPError as exc:
         upstream = exc
     except (URLError, TimeoutError, OSError) as exc:
