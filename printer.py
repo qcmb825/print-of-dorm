@@ -91,6 +91,7 @@ _TAG_KEYWORD = 0x44
 _TAG_URI = 0x45
 _TAG_CHARSET = 0x47
 _TAG_LANGUAGE = 0x48
+_TAG_MIME_TYPE = 0x49               # mimeMediaType：document-format-supported 等用它
 _TAG_NAME_WO_LANG = 0x42
 _TAG_TEXT_WO_LANG = 0x41           # 与 0x42 同义；打印机报型号名常用它
 _TAG_RANGE = 0x33                  # rangeOfInteger：8 字节两个 int32
@@ -133,7 +134,7 @@ def _decode_value(tag, raw):
         low, high = struct.unpack('>ii', raw)
         return (low, high)
     if tag in (_TAG_KEYWORD, _TAG_URI, _TAG_CHARSET, _TAG_LANGUAGE,
-               _TAG_NAME_WO_LANG, _TAG_TEXT_WO_LANG):
+               _TAG_MIME_TYPE, _TAG_NAME_WO_LANG, _TAG_TEXT_WO_LANG):
         return raw.decode('utf-8', 'replace')
     return raw
 
