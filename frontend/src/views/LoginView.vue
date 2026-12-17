@@ -192,11 +192,14 @@ const contactOptions = OTHER_CONTACT_TYPES.map((value) => ({
 /** 品牌行的随机问候（2026-11-23 由「一串喵」改为问候语池，每次刷新抽一条）。
  *
  *  猫娘语气是全站唯一不走简报体的例外（主人点名），每条以「喵」收尾；
- *  池底那条「喵~」是原来那串喵留下的彩蛋位。两段式配色与页头巨题一致：
- *  前段墨色、后段古铜 —— 斜梁从字脚下骑过去。
+ *  两段式配色与页头巨题一致：前段墨色、后段古铜 —— 斜梁从字脚下骑过去。
  *
  *  为什么在本地掷骰子、不向服务端要：它是纯装饰，一次刷新变一条就是它全部的意义，
- *  为它多跑一个请求反而会让打开页面时抖一下。 */
+ *  为它多跑一个请求反而会让打开页面时抖一下。
+ *
+ *  ⚠️ 加新条目时数一下前段有几个字：前段要**独占一行**，而左栏一行放得下的是九个字宽
+ *  （含标点，字号见模板）；池子里现在最长的是九个字宽。更长的前段只能折在标点之后
+ *  （样式不许它在字与字之间折），没有标点的长句没处可断 —— 那种别加。 */
 const GREETINGS: ReadonlyArray<readonly [string, string]> = [
   ['今天想印点什么', '喵？'],
   ['资料发来，人去上课', '喵'],
@@ -209,9 +212,36 @@ const GREETINGS: ReadonlyArray<readonly [string, string]> = [
   ['新来的？注册一分钟', '喵'],
   ['印好了就喊你', '喵'],
   ['取件别忘看单号', '喵'],
-  ['喵', '~'],
 ]
-const greeting = GREETINGS[Math.floor(Math.random() * GREETINGS.length)]
+
+/** 彩蛋位：整句只有「喵~」一个词。它不按「前段 / 猫叫」拆 —— 前段本身就是猫叫，
+ *  拆成「墨色的喵 + 古铜的 ~」是把一个词剪成两截。整句走古铜、独占标题的第一行。
+ *  中签率仍是十二分之一（原来它混在池底，池子一共十二条）。 */
+const GREETING_SOLO: readonly [string, string] = ['喵', '~']
+
+const greetingSolo = Math.random() * (GREETINGS.length + 1) < 1
+const greeting = greetingSolo
+  ? GREETING_SOLO
+  : GREETINGS[Math.floor(Math.random() * GREETINGS.length)]
+
+/** 前段按标点切成几截，标点留在前一截的末尾；模板在截与截之间放 <wbr>。
+ *  这是「前段只许在标点后折行」的机关之一（另一半是样式里的 word-break: keep-all）。
+ *  手写循环而不用正则的后行断言：那条语法老 Safari 不认，而它是整段脚本一起解析的。 */
+function splitAfterPunctuation(text: string): string[] {
+  const parts: string[] = []
+  let current = ''
+  for (const char of text) {
+    current += char
+    if ('，。？！；：、'.includes(char)) {
+      parts.push(current)
+      current = ''
+    }
+  }
+  if (current) parts.push(current)
+  return parts
+}
+
+const greetingFrontParts = splitAfterPunctuation(greeting[0])
 
 /** 品牌区那三条流程说明。编号写死在这里而不是从路由取：它们描述的是**服务流程**，
  *  不是页面 —— 与导航栏那几项没有一一对应关系，混用会让以后改导航的人莫名背锅。 */
@@ -397,7 +427,7 @@ async function onPasswordReset(studentId: string): Promise<void> {
   tab.value = 'login'
   loginForm.identifier = studentId
   loginForm.password = ''
-  message.success('密码已重置，请用新密码登录')
+  message.success('密码已重置，用新密码登录')
   await nextTick()
   passwordInput.value?.focus()
 }
@@ -408,7 +438,7 @@ async function submitRegister(): Promise<void> {
   } catch {
     //    同上：7 个字段的红字可能全在屏幕外，点完按钮像是什么都没发生。
     //    这句话是「注册并登录点了没反应」这类反馈的直接答案。
-    message.warning('还有几项没填对 · 请看标红的字段')
+    message.warning('还有几项没填对 · 看标红的字段')
     //    Naive 的 validate 第二个参数是「过滤哪些字段」，不是滚动选项，
     //    所以滚到第一个错误项要自己做；feedback 行是校验之后才渲染的，
     //    必须等一个 tick 再找。这里查的是**注册这一栏**的 DOM（registerPaneEl），
@@ -493,10 +523,60 @@ onMounted(async () => {
        （.route-stage）高度是 auto，百分比解析不出结果 —— 实测外壳只有 673px 高、
        内容贴在顶上，下面留一大片空。dvh 直接对视口取高度，不依赖父链，
        且移动端地址栏收放时不会像 vh 那样跳（换场覆盖层用的是同一个单位）。 -->
-  <div class="login-shell relative grid min-h-dvh place-items-center overflow-hidden px-4 py-5 sm:px-6 sm:py-8">
-    <!-- 两块内容板也各是一层：左栏（品牌）8px、右栏（终端面板）10px。
-         它们比图纸的纸（3）与画（5）更近，所以指针一动，纸上的图会"从板子下面滑过"。 -->
-    <div class="login-layout relative z-10 grid w-full max-w-[960px] grid-cols-[minmax(0,1fr)] items-center gap-10 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-16">
+  <div class="login-shell relative grid min-h-dvh place-items-center overflow-hidden px-4 py-5 sm:px-6 sm:py-8 xl:pt-12 xl:pb-26">
+    <!-- **页面内容不参与视差**：跟着指针走的只有装饰件（图纸、左缘巨字），两栏内容是静止的。
+         原先两栏各挂了一层 data-parallax（8px / 10px）：它们装着整段文字与表单，
+         每帧都要跟着位移重栅格化，鼠标掠过输入框边界时悬停目标还会随位移翻转 ——
+         那是站内的红线（见 base.css 里 [data-parallax] 上方那段）。
+         内容静止之后，「图从板子底下滑过」这一层纵深并没有丢：看到的只是两者之间的相对位移，
+         原先是「内容走 8–10px、图纸走 3–5px」，相差 3–7px；现在只剩图纸自己在走，幅度相当。
+         xl 的上下内边距给图纸的上下两条边带留位置（它们挂在内容区的上下缘，见 .login-margin--*）；
+         余量按「内容撑满一屏」的那一档算，那一档下图框离内容最近。 -->
+    <div class="login-layout relative z-10 grid w-full max-w-[960px] grid-cols-[minmax(0,1fr)] items-center gap-x-10 gap-y-7 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-x-16 lg:gap-y-0">
+      <!-- 图纸的上下两条边带：挂在**内容区**的上缘与下缘，不画在铺满整页的那张图里
+           （理由见 BlueprintSheet.vue 顶部）。只在图纸显示的断点出现；纯装饰。 -->
+      <svg
+        class="login-margin login-margin--top hidden xl:block"
+        viewBox="0 0 1008 8"
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <!-- 图廓线：点划线，三处刻度指向内容区的左缘、中点、右缘（两端各探出 24px）。 -->
+        <g stroke="var(--blueprint-ink-fine)" vector-effect="non-scaling-stroke">
+          <path d="M0 .5h1008" stroke-width="0.75" stroke-dasharray="14 5 3 5" />
+          <path d="M24 .5v6M504 .5v6M984 .5v6" stroke-width="0.75" />
+        </g>
+      </svg>
+      <svg
+        class="login-margin login-margin--bottom hidden xl:block"
+        viewBox="0 0 1008 64"
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <!-- 下边带：地形剖面（地表线 + 基线 + 高程短尺），挂两个钻孔柱状。
+             比例沿用原先画在整页那张图里的那一段，只是改成按内容区的宽度来画。 -->
+        <g stroke="var(--blueprint-ink-fine)" stroke-width="0.75" vector-effect="non-scaling-stroke">
+          <!-- 剖面点划线（图幅中线）：只走左半幅，右半幅让给钻孔上方的地表起伏 -->
+          <path d="M0 1.5h697" stroke-dasharray="12 3 2 3" />
+          <!-- 高程短尺：从基线向上的不等长竖刻 -->
+          <path d="M56 62v-9M168 62v-15M280 62v-8M392 62v-13M504 62v-9M616 62v-17M728 62v-8M840 62v-11M952 62v-9" />
+        </g>
+        <!-- 地表线：折线即剖面，起伏刻意不规则 —— 等距正弦读起来是"画的波浪"，不是地形 -->
+        <path
+          d="M0 34l80-8 99 11 120-22 99 15 100-26 99 20 100-13 99 23 100-11 112 16"
+          stroke="var(--blueprint-ink)"
+          stroke-width="1.5"
+          vector-effect="non-scaling-stroke"
+        />
+        <!-- 钻孔柱状：顶面接在地表线上（地质剖面的画法），内部一道 / 两道分层 -->
+        <g stroke="var(--blueprint-ink)" stroke-width="1" vector-effect="non-scaling-stroke">
+          <path d="M344 22h30v40h-30zM344 38h30" />
+          <path d="M542 10h30v52h-30zM542 22h30M542 36h30" />
+        </g>
+        <path d="M0 62h1008" stroke="var(--blueprint-ink)" stroke-width="2" vector-effect="non-scaling-stroke" />
+      </svg>
       <!-- 桌面左栏保持原来的**核验告示**（实验/临床设备那套语汇）：一枚目镜（同心环 +
            准星 + 六边形）、一行密级铭牌、三条读数列、底部斜切色带与刻度尺。
            与右侧"凭据核验"面板是同一件事的两半：左边说明这是哪里、能拿到什么，
@@ -591,41 +671,22 @@ onMounted(async () => {
             </li>
           </ol>
         </section>
-
-        <aside class="login-mobile-student-note">
-          <span class="login-mobile-student-note__label">STUDENT RUN</span>
-          <p>
-            <strong>学生自行搭建，非学校官方。</strong>
-            合工大计院学生利用课余时间搭建与运维。
-          </p>
-        </aside>
-
-        <button
-          type="button"
-          class="login-mobile-share"
-          aria-live="polite"
-          @click="copySiteLink"
-        >
-          <span>{{ copiedLink ? '链接已复制，可以发给同学了' : '觉得好用？复制链接告诉身边的同学' }}</span>
-          <ArrowRight :size="16" aria-hidden="true" />
-        </button>
-
-        <footer class="login-mobile-colophon" aria-hidden="true">
-          <span class="ticks" />
-          <span>NEKO PRINT / HFUT-CS</span>
-        </footer>
+        <!-- 学生自建说明、分享入口与收尾的刻度不在这一屏里：它们在下面那块共用的页脚里
+             （手机首屏与手机表单用的是同一块，位置与观感跟原来一样）。 -->
       </section>
 
-      <section
-        class="hidden lg:block"
-        data-parallax
-        style="--depth: 8px"
-      >
+      <!-- 左栏在桌面上占满两行：第二行是右栏下面的页脚，左栏相对「表单 + 页脚」整体居中。 -->
+      <section class="hidden lg:block lg:row-span-2">
         <div
           class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b pb-1.5"
           style="border-color: var(--border)"
         >
-          <span class="readout">NEKO PRINT // 校园代打印服务站</span>
+          <!-- 机读段走 .readout（等宽、大字距、12px），汉字那一段走中文标签：
+               .readout 的字距是按拉丁字母定的，套在汉字上会把字拉散，12px 也低于中文小标签的下限。 -->
+          <span class="flex flex-wrap items-baseline gap-x-2">
+            <span class="readout">NEKO PRINT //</span>
+            <span class="tech-label tech-label--cn text-xs text-ink-3">校园代打印服务站</span>
+          </span>
           <span class="readout">REV 2.006 / HFUT-CS</span>
         </div>
 
@@ -636,30 +697,45 @@ onMounted(async () => {
             <span> // [GATE]</span>
           </span>
           <!-- 品牌行：随机问候（猫娘语气，以「喵」收尾），每次刷新抽一条。
-               前段墨色、后段古铜；斜梁骑字脚 —— 与页头巨题同一签名（z-10 把字抬到梁上）。
-               字号压在两行以内（4xl/5xl）：左栏只有 1fr 宽，6xl 下长问候折成三行，
-               整栏会把页脚内容顶出视口（实测 900px 高窗口页脚被裁）。 -->
-          <!-- flex + w-fit 让标题始终从眉题下一行的左缘开始，同时按实际文案宽度收束。
-               p 必须清掉 UA 上下边距：它会随大号字号一起膨胀，连斜梁的百分比高度也会算错。 -->
-          <div class="relative flex w-fit max-w-full items-center">
-            <span class="title-beam" aria-hidden="true" />
-            <p
-              class="relative z-10 m-0 max-w-md font-heading text-3xl leading-[1.1] font-bold tracking-[-0.04em] sm:text-4xl lg:text-5xl"
-            >
-              {{ greeting[0] }}<span style="color: var(--accent-text)">{{ greeting[1] }}</span>
+               两行，断行是语义的：前段独占一行，猫叫收尾占第二行 ——
+               原先整句交给宽度硬折，折出来的是「讲义错题论 / 文，都印喵」这种把词拆开的断法。
+               前段墨色、猫叫古铜，与页头巨题同一签名。
+
+               字号取 4xl：左栏一行放得下九个字宽，池子里前段最长就是九个字宽。
+               原先的 5xl 一行只放得下六个字，前段必然要折，而折在哪里由宽度说了算。
+
+               第二行除了猫叫还载着那句服务流程。它原先单独占标题下面一行，而琥珀梁是与第一行
+               等宽的：第二行只有一两个字，梁的右半边是空的。现在这一行有内容，梁托得住。 -->
+          <div class="login-title font-heading text-4xl leading-[1.1] font-bold tracking-[-0.04em]">
+            <!-- 标点之后的 <wbr> 是一道保险：哪天有人加了比一栏更长的前段，它折在标点后，
+                 而不是把词拆开（样式里另有一条不许它在字与字之间折）。 -->
+            <p class="login-title__front m-0">
+              <span v-if="greetingSolo" style="color: var(--accent-text)">{{ greeting[0] }}{{ greeting[1] }}</span>
+              <template v-else>
+                <template v-for="(part, index) in greetingFrontParts" :key="index">
+                  {{ part }}<wbr v-if="index < greetingFrontParts.length - 1" />
+                </template>
+              </template>
+            </p>
+            <!-- 第二行：琥珀梁垫底，猫叫与服务流程都骑在梁上（z-10 把字抬到梁上）。
+                 梁挂在**这一行**上，随这一行的宽度走；厚度由样式给（登录页这一道比页头的厚）。 -->
+            <p class="login-title__signoff relative m-0 flex items-end gap-5">
+              <span class="title-beam" aria-hidden="true" />
+              <span v-if="!greetingSolo" class="relative z-10" style="color: var(--accent-text)">{{ greeting[1] }}</span>
+              <span class="login-title__lead relative z-10" :class="greetingSolo && 'login-title__lead--solo'">
+                上传文件 → 接单打印 → 凭单号取件
+              </span>
             </p>
           </div>
-          <p class="mt-3 max-w-sm text-base leading-7 text-ink-3">
-            上传文件 → 接单打印 → 凭单号取件
-          </p>
         </div>
 
         <!-- 这个站是谁在跑：学生自建这件事要说在明处 —— 它不是官方服务，
-             也不该让人误以为是官方服务。淡黄底 + 竖标与站内其它「要你知道一件事」
-             的提示同一语法；最后一行是唯一的「请求」：帮忙宣传。 -->
+             也不该让人误以为是官方服务。淡琥珀面 + 古铜框 + 竖标，与站内其它「要你知道一件事」
+             的提示同一语法；最后一行是唯一的「请求」：帮忙宣传。
+             这是桌面上唯一一处说这件事的地方：下面那块页脚里的同一条说明只在左栏不可见时出现。 -->
         <div
           class="mt-4 flex max-w-md items-center gap-3 border px-4 py-2.5 sm:mt-5"
-          style="border-color: var(--accent-tint-border); background: var(--accent-tint-soft)"
+          style="border-color: var(--accent-text); background-color: var(--accent-tint-soft-solid)"
         >
           <span class="h-11 w-[2px] shrink-0" style="background: var(--accent)" aria-hidden="true" />
           <div class="min-w-0 leading-snug">
@@ -671,9 +747,10 @@ onMounted(async () => {
             </p>
             <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold" style="color: var(--accent-text)">
               <span>觉得好用，欢迎告诉身边的同学 —— 帮忙宣传就是最大的支持</span>
+              <!-- 文案是汉字，字号取 13px 的那一档（text-xs）：12px 是纯拉丁小字的下限，汉字不走那一档。 -->
               <button
                 type="button"
-                class="tnum border px-1.5 py-0.5 text-2xs font-bold transition-colors duration-[var(--motion-dur-fast)]"
+                class="tnum border px-1.5 py-0.5 text-xs font-bold transition-colors duration-[var(--motion-dur-fast)]"
                 :style="copiedLink
                   ? 'color: var(--secondary-foreground); background: var(--secondary); border-color: var(--secondary)'
                   : 'color: var(--accent-foreground); background: var(--accent); border-color: var(--accent)'"
@@ -728,8 +805,8 @@ onMounted(async () => {
           <span
             class="grid size-9 place-items-center border"
             style="
-              background-color: var(--accent-tint-soft);
-              border-color: var(--accent-tint-border);
+              background-color: var(--accent-tint-soft-solid);
+              border-color: var(--accent-text);
               color: var(--accent-text);
             "
             aria-hidden="true"
@@ -759,7 +836,9 @@ onMounted(async () => {
            配色分工（全站唯一一处）：这里让青色主导（仪器/核验语汇），
            黄色只留给**动作**（登录按钮、强调数）。进到业务区仍然只有一种强调色，
            所以这条分工不会渗出去。 -->
-      <div class="relative min-w-0" data-parallax style="--depth: 10px">
+      <!-- 这一层不挂视差：里面是整张表单（见最外层 .login-shell 上方的注释）。
+           relative 不能省：琥珀衬板是绝对定位的，要以它为包含块。 -->
+      <div class="relative min-w-0">
         <!-- 琥珀衬板：卡的「另一版」，旋转 1.8° 错开（叠印感）。纯装饰。 -->
         <span class="login-card__sheet" aria-hidden="true" />
         <div
@@ -771,7 +850,11 @@ onMounted(async () => {
           class="flex items-center justify-between gap-3 border-b px-5 py-2"
           style="border-color: var(--border)"
         >
-          <span class="readout">00 // 凭据核验</span>
+          <!-- 编号是机读段、名字是汉字：分两个标签（理由见左栏顶上那一行）。 -->
+          <span class="flex items-baseline gap-2">
+            <span class="readout">00 //</span>
+            <span class="tech-label tech-label--cn text-xs text-ink-3">凭据核验</span>
+          </span>
           <!-- 服务状态：直接打后端的 /hello，让用户一眼看出是不是服务没起来。
                它属于铭牌行：这是"终端"自己的状态，不是表单的一部分。 -->
           <span
@@ -798,7 +881,7 @@ onMounted(async () => {
           style="border-color: var(--border)"
         >
           <span class="readout">AUTHORIZATION REQUIRED</span>
-          <span class="readout ml-auto hidden sm:inline">核验通过后进入</span>
+          <span class="tech-label tech-label--cn text-xs text-ink-3 ml-auto hidden sm:inline">核验通过后进入</span>
         </div>
 
         <div class="p-5 sm:p-6">
@@ -985,12 +1068,17 @@ onMounted(async () => {
               <!-- 卡住的时候找谁：站长 QQ。
                    放在按钮**下面**而不是页面顶部 —— 人是在「点了没反应」的那一刻
                    才需要它的，而那一刻他的视线就在按钮上。
-                   整块用 accent 的淡黄底 + 一条竖标，和页面里其它「要你做点什么」
+                   整块用淡琥珀面 + 古铜框 + 一条竖标，和页面里其它「要你做点什么」
                    的提示同一语法；QQ 号本身是实心黄块（全页最亮的东西之一），
                    点一下复制 —— 不挂 mqqwpa:// 那种「桌面点了没反应」的协议。 -->
+              <!-- 窄屏放不下「图标 + 两行字 + 按钮」时，按钮整颗换到下一行（flex-wrap）。
+                   为此文字栏有一个下限宽度：第一行十二个字连字距排成一行约 160px，这里取 164px。
+                   没有下限的话它会先被压扁 —— 按字宽算，390 宽下只剩约 141px，第一行折出只有一个字的第二行
+                   （「……直接找站 / 长」）。下限写像素而不写 em：这一层的字号是从外面继承来的，em 不等于那行字的字宽。
+                   这一块的三行字都是汉字，所以都是 13px（text-xs），不走 12px 那一档。 -->
               <div
-                class="mt-3 flex items-center gap-2.5 border px-3 py-2"
-                style="border-color: var(--accent-tint-border); background: var(--accent-tint-soft)"
+                class="mt-3 flex flex-wrap items-center gap-2.5 border px-3 py-2"
+                style="border-color: var(--accent-text); background-color: var(--accent-tint-soft-solid)"
               >
                 <span
                   class="h-7 w-[2px] shrink-0"
@@ -998,14 +1086,14 @@ onMounted(async () => {
                   aria-hidden="true"
                 />
                 <MessageCircle :size="16" class="shrink-0" style="color: var(--secondary)" />
-                <div class="min-w-0 flex-1 leading-tight">
-                  <p class="text-2xs font-bold tracking-wide text-ink-2">
+                <div class="min-w-[164px] flex-1 leading-tight">
+                  <p class="text-xs font-bold tracking-wide text-ink-2">
                     注册遇到问题？直接找站长
                   </p>
                   <!-- 第一次写的是「学号不在名单 · 账号被拦 · 收不到提醒」，
                        430px 下折成两行、最后只剩一个「醒」字。文案收到 12 个字，
                        窄屏也能一行放下；多出来的情况本来也归「直接找站长」。 -->
-                  <p class="mt-0.5 line-clamp-2 text-2xs leading-snug text-ink-3">
+                  <p class="mt-0.5 line-clamp-2 text-xs leading-snug text-ink-3">
                     学号不在名单 · 收不到提醒
                   </p>
                 </div>
@@ -1045,36 +1133,47 @@ onMounted(async () => {
         </div>
         </div>
       </div>
+      </div>
 
-      <!-- 身份行放在卡片外的页脚：左栏品牌区在窄屏是整块隐藏的，
-           「学生自建」这句话在所有屏宽都要能读到。
-           relative z-10 不能省：登录卡的琥珀衬板（.login-card__sheet）是绝对定位，
-           绘制层级高于普通流内文字，旋转 1.8° 后它的下角会探出卡底，
-           不把页脚抬到同一层叠层，这一行就会被衬板裁掉一截（实测截图可见）。 -->
-      <p class="relative z-10 mt-4 text-center text-xs text-ink-3">
-        合工大计院学生自行搭建的代打印服务站 · 觉得好用，欢迎帮忙宣传
+      <!-- 页脚块：登录页的三种状态（手机首屏、手机表单、桌面右栏）共用这一块，
+           哪几行出现由断点与当前状态决定 —— 理由见样式里的 .login-colophon。
+           · 学生自建说明与分享入口：左栏（桌面）不可见时才出现。桌面上左栏已经有一块身份提示，
+             那里再说一遍就是同一句话说两遍；而窄屏看不到左栏，这两样必须在这里。
+           · 开通规则与「名单外学号」入口：表单在场时才有意义，所以手机首屏不出现。
+           relative z-10 不能省：卡的琥珀衬板是绝对定位的，画在不定位的流内文字之上；
+           页脚与它万一相叠，被盖掉一截的不该是字。 -->
+      <footer class="login-colophon relative z-10 lg:col-start-2 lg:mt-10">
+        <aside class="login-mobile-student-note lg:hidden">
+          <span class="login-mobile-student-note__label">STUDENT RUN</span>
+          <p>
+            <strong>学生自行搭建，非学校官方。</strong>
+            合工大计院学生利用课余时间搭建与运维。
+          </p>
+        </aside>
+
         <button
           type="button"
-          class="login-mobile-copy underline decoration-dotted underline-offset-2 hover:text-ink-2 lg:hidden"
+          class="login-mobile-share lg:hidden"
           aria-live="polite"
           @click="copySiteLink"
         >
-          {{ copiedLink ? '已复制' : '复制链接' }}
+          <span>{{ copiedLink ? '链接已复制，可以发给同学了' : '觉得好用？复制链接告诉身边的同学' }}</span>
+          <ArrowRight :size="16" aria-hidden="true" />
         </button>
-      </p>
-      <p class="relative z-10 mt-2 text-center text-xs text-ink-3">
-        管理员账号由管理端开通，注册一律为普通用户。
-      </p>
-      <p class="relative z-10 mt-2 text-center text-xs text-ink-3">
-        <button
-          type="button"
-          class="login-mobile-audit underline decoration-dotted underline-offset-2 hover:text-ink-2"
-          @click="auditOpen = true"
-        >
-          名单外学号 · 申请人工审核 →
-        </button>
-      </p>
-      </div>
+
+        <div class="login-colophon__notes mt-5 lg:mt-0" :class="mobileIntro ? 'hidden lg:flex' : 'flex'">
+          <p class="login-colophon__note">管理员账号由管理端开通，注册一律为普通用户。</p>
+          <button type="button" class="login-colophon__action" @click="auditOpen = true">
+            名单外学号 · 申请人工审核
+            <ArrowRight :size="14" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div class="login-mobile-colophon lg:hidden" aria-hidden="true">
+          <span class="ticks" />
+          <span>NEKO PRINT / HFUT-CS</span>
+        </div>
+      </footer>
     </div>
   </div>
 

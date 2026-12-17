@@ -25,6 +25,7 @@ import { AUDIT_STATUSES, CONTACT_LABELS, type AuditRequest, type AuditStatus } f
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { fullTime } from '@/utils/format'
+import { RollReadout, staggerClass, useRevealed } from './motion-kit'
 
 const message = useMessage()
 
@@ -35,6 +36,8 @@ const status = ref<AuditStatus>('pending')
 /** 三个页签的角标。初值给 0 而不是 undefined：不补的话切到「已驳回」页角标会是空的，
  *  看起来像还没加载完。 */
 const counts = reactive<Record<AuditStatus, number>>({ pending: 0, approved: 0, rejected: 0 })
+/** 清单逐项入场的起步时机：它不参与装配，所以只等面板让开，不等哪一块落座（见模板里的说明）。 */
+const { revealed } = useRevealed({ seat: false })
 
 const STATUS_TABS: { key: AuditStatus; label: string }[] = [
   { key: 'pending', label: '待审核' },
@@ -137,7 +140,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1400px]">
+  <div>
     <PageHeader title="身份审核" subtitle="名单外学号 · 人工放行">
       <template #actions>
         <NButton size="small" quaternary :loading="loading" @click="load()">
@@ -147,9 +150,33 @@ onMounted(load)
       </template>
     </PageHeader>
 
-    <NAlert type="info" :bordered="false" class="mb-4" :show-icon="true">
-      通过只给「用该学号注册」的资格：账号仍由本人注册，不设密码、不自动建号。
-      一个学号一条记录，处理过可改判。
+    <!-- 横幅原先是两句连读的说明。拆成「键 ···· 值」四行，sm 起排两列：
+         读的人要的是「通过之后给什么、不给什么」，逐条对照比一句长话快。
+         仍留在 NAlert 里 —— 它是一条告知，不是一份数据，不该换成面板。
+         它不是 .panel，装配序列认不出来：挂上 data-asm，让它跟着下面的清单一起入位。 -->
+    <NAlert type="info" :bordered="false" class="mb-4" :show-icon="true" data-asm>
+      <div class="grid gap-x-10 gap-y-2 sm:grid-cols-2">
+        <div class="field field--cn">
+          <span class="field__k">通过</span>
+          <span class="field__lead" />
+          <span class="field__v">只给「用该学号注册」的资格</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k">账号</span>
+          <span class="field__lead" />
+          <span class="field__v">仍由本人注册 · 不设密码 · 不自动建号</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k">一个学号</span>
+          <span class="field__lead" />
+          <span class="field__v">一条记录</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k">处理过的</span>
+          <span class="field__lead" />
+          <span class="field__v">可改判</span>
+        </div>
+      </div>
     </NAlert>
 
     <NTabs v-model:value="status" type="line" animated @update:value="switchStatus">
@@ -160,13 +187,15 @@ onMounted(load)
             <span
               class="px-1.5 py-px text-2xs font-bold"
               :style="{
-                // 计数为 0 时刻意弱化（标签名本身已经说明了这一栏是什么），走四级文字色。
+                // 计数为 0 时刻意弱化（标签名本身已经说明了这一栏是什么），走三级文字色：
+                // 四级墨压在纸底上不到 3:1，数字本身就没了；弱化靠降一档，不靠读不出。
                 // 原先的 var(--ink-4) 不存在，静默失效 —— 0 会显示成和计数非 0 一样的颜色。
-                color: counts[tab.key] ? statusMeta(tab.key).color : 'var(--text-quaternary)',
+                color: counts[tab.key] ? statusMeta(tab.key).color : 'var(--text-tertiary)',
                 backgroundColor: counts[tab.key] ? statusMeta(tab.key).bg : 'transparent',
               }"
             >
-              {{ counts[tab.key] }}
+              <!-- 页签上的计数是裸的量：滚动读数（处理完一条，数字从上一个数摆过去）。 -->
+              <RollReadout :value="counts[tab.key]" />
             </span>
           </span>
         </template>
@@ -186,11 +215,21 @@ onMounted(load)
           <EmptyState code="00 / NO REQUEST" :title="emptyHint" hint="学生提交的申请在此列示" />
         </div>
 
+        <!-- 清单逐项入场（.motion-stagger），与上面的横幅同一拍起步。
+             这份清单**不参与装配**（data-asm-skip）：它的每一项是 .panel，留在装配序列里的话
+             装配按块给它们排一次入位，而装配窗口到点摘类的那一刻，这里的错峰动画会从头再播一遍
+             （元素的 animation-name 从装配那一支换回 motion-enter，浏览器会新建一段动画）——
+             清单落座之后又整列闪一次。两套入位只能留一套，留给能管「切页签之后」的这一套。
+             代价是首屏那一批要自己等露面：数据多半在换场盖着的时候就到了，那时播出来没人看见，
+             所以露面之前先占位不显示，等面板让开（revealed）再换上错峰入场；
+             减少动效下退成一次淡入（base.css 里 .motion-stagger 那一段）。 -->
         <TransitionGroup
           v-else
           key="populated"
           tag="ul"
           class="flex flex-col gap-3"
+          data-asm-skip
+          :class="staggerClass(revealed)"
           enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
           enter-from-class="opacity-0 translate-x-1"
           leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
@@ -227,12 +266,10 @@ onMounted(load)
 
               <div class="flex shrink-0 items-center gap-2">
                 <template v-if="item.status === 'pending'">
-                  <NButton
-                    size="small"
-                    type="primary"
-                    class="!font-bold"
-                    @click="openDialog(item, 'approve')"
-                  >
+                  <!-- 卡片里的「通过」是默认按钮而不是主按钮：一屏可以同时挂着十几张
+                       待审卡，每张一颗黄的，就不再有「主推进动作」这回事。这一屏唯一的
+                       主按钮在确认弹窗里（「确认通过」）。 -->
+                  <NButton size="small" @click="openDialog(item, 'approve')">
                     <template #icon><Check :size="14" /></template>
                     通过
                   </NButton>
@@ -268,7 +305,9 @@ onMounted(load)
             >
               <span class="tech-label tech-label--cn text-xs">处理备注</span>
               <p class="mt-1 whitespace-pre-wrap break-words">{{ item.review_note }}</p>
-              <p v-if="item.review_time" class="mt-1 text-2xs opacity-80">
+              <!-- 处理时刻压在状态色的底上：不再叠 opacity，状态色退到八成后
+                   压自己的浅底只剩 4:1 上下，12px 的数字读不稳。 -->
+              <p v-if="item.review_time" class="mt-1 text-2xs">
                 {{ fullTime(item.review_time) }}
               </p>
             </div>
@@ -312,7 +351,7 @@ onMounted(load)
           :placeholder="
             dialog.action === 'approve'
               ? '例：已核对 2025 级新生名单，属实'
-              : '例：名单里这个学号对应的是「李四」，请确认是否填错'
+              : '例：名单里这个学号对应的是「李四」，确认是否填错'
           "
         />
       </template>
@@ -325,6 +364,9 @@ onMounted(load)
             class="!font-bold"
             :loading="reviewing"
             :disabled="!canConfirm"
+            :title="dialog.action === 'reject' && !canConfirm
+              ? `驳回必须填理由 · 至少 ${REJECT_MIN} 个字`
+              : undefined"
             @click="confirm"
           >
             <template #icon>

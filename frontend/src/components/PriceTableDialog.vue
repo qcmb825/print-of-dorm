@@ -76,35 +76,37 @@ watch(
       </p>
 
       <div v-else class="overflow-x-auto">
+        <!-- 表头是一块墨面（.ink-head），与订单台那张 NDataTable 的表头是同一块墨。
+             th 上不挂字色类：墨上的字色由 .ink-head 给，挂了 text-ink-* 会被它盖回去。 -->
         <table class="w-full border-collapse text-sm">
-          <thead>
-            <tr class="text-left text-xs text-ink-3">
-              <th class="border-b py-2 pr-3 font-normal" style="border-color: var(--border)">纸张</th>
-              <th class="border-b py-2 pr-3 font-normal" style="border-color: var(--border)">类型</th>
-              <th class="border-b py-2 pr-3 text-right font-normal" style="border-color: var(--border)">
+          <thead class="ink-head">
+            <tr class="text-left text-xs">
+              <th class="border-b px-2 py-2 font-semibold" style="border-color: var(--border-strong)">纸张</th>
+              <th class="border-b px-2 py-2 font-semibold" style="border-color: var(--border-strong)">类型</th>
+              <th class="border-b px-2 py-2 text-right font-semibold" style="border-color: var(--border-strong)">
                 单面（元/张）
               </th>
-              <th class="border-b py-2 text-right font-normal" style="border-color: var(--border)">
+              <th class="border-b px-2 py-2 text-right font-semibold" style="border-color: var(--border-strong)">
                 双面（元/张）
               </th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="item in items" :key="item.id">
-              <td class="border-b py-2 pr-3 align-top" style="border-color: var(--border)">
+              <td class="border-b px-2 py-2 align-top" style="border-color: var(--border)">
                 {{ item.paper }}
               </td>
-              <td class="border-b py-2 pr-3 align-top" style="border-color: var(--border)">
+              <td class="border-b px-2 py-2 align-top" style="border-color: var(--border)">
                 {{ item.kind }}
                 <!-- 备注单独一行：它是「塑封 +2.61 · 量大价优」这类附加说明，
                      挤在类型名后面会把两件事读成一件。 -->
                 <span v-if="item.note" class="block text-xs text-ink-3">{{ item.note }}</span>
               </td>
-              <td class="tnum border-b py-2 pr-3 text-right align-top font-semibold"
+              <td class="tnum border-b px-2 py-2 text-right align-top font-semibold"
                   style="border-color: var(--border)">
                 {{ priceLabel(item.price_single) }}
               </td>
-              <td class="tnum border-b py-2 text-right align-top" style="border-color: var(--border)">
+              <td class="tnum border-b px-2 py-2 text-right align-top" style="border-color: var(--border)">
                 <span v-if="item.price_double !== null">{{ priceLabel(item.price_double) }}</span>
                 <span v-else class="text-xs text-ink-3">不支持</span>
               </td>
@@ -120,10 +122,26 @@ watch(
         <p class="text-xs leading-6 whitespace-pre-line text-ink-3">{{ notes }}</p>
       </div>
 
-      <p class="mt-3 text-xs text-ink-3">
-        价格由管理员维护。下单时选一档，系统按页数与份数算出<strong>预估</strong>价
-        · 最终金额以管理员核定为准。
-      </p>
+      <!-- 结尾这段说明写成规格行：价由谁定、预估怎么来、最终以什么为准，三件事各占一行
+           （键取原句里的词）。原先是连成一段的两句话，「预估」两个字夹在句子中间 ——
+           它必须一眼看得出：这个数不是最终价。 -->
+      <div class="mt-3 flex flex-col gap-1.5">
+        <div class="field field--cn">
+          <span class="field__k">价格</span>
+          <span class="field__lead" />
+          <span class="field__v">由管理员维护</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k"><strong>预估</strong>价</span>
+          <span class="field__lead" />
+          <span class="field__v">下单时选一档 · 系统按页数与份数算出</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k">最终金额</span>
+          <span class="field__lead" />
+          <span class="field__v">以管理员核定为准</span>
+        </div>
+      </div>
     </template>
   </NModal>
 </template>

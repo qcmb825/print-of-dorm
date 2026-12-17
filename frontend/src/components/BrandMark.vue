@@ -4,12 +4,14 @@ import { Printer } from '@lucide/vue'
 </script>
 
 <template>
+  <!-- 图标底是「淡琥珀面 + 古铜框」：框是一条线，线一律古铜 ——
+       淡琥珀描边铺在同色的底上等于没有框，那一格读成一块没有边的黄。 -->
   <RouterLink to="/" class="flex shrink-0 items-center gap-2.5 no-underline" style="color: inherit">
     <span
       class="grid size-9 shrink-0 place-items-center border"
       style="
-        background-color: var(--accent-tint-soft);
-        border-color: var(--accent-tint-border);
+        background-color: var(--accent-tint-soft-solid);
+        border-color: var(--accent-text);
         color: var(--accent-text);
       "
       aria-hidden="true"

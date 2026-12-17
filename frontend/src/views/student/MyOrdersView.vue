@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 我的订单：手机优先的卡片列表。
  *  自动刷新用 useIntervalFn，并在页面不可见时暂停 —— 后台标签页不该继续发请求。 */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { Clock, Eye, Inbox, RefreshCw, Trash2 } from '@lucide/vue'
 import { NButton, NSkeleton, NSwitch } from 'naive-ui'
@@ -27,7 +27,20 @@ import {
 } from '@/utils/format'
 import { statusChanged } from '@/utils/orderList'
 import { confirmAction, notify } from '@/composables/feedback'
-import { pulseDecor, useValueTick } from '@/composables/motion'
+import { pulseDecor, useValueTick, whenRevealed } from '@/composables/motion'
+import {
+  afterAssembly,
+  clampBrackets,
+  enter,
+  landUnits,
+  leave,
+  motionMs,
+  play,
+  scanRow,
+  staggerDelay,
+  stepMs,
+  takeFreshOrder,
+} from '@/composables/page-motion'
 
 const orders = ref<Order[]>([])
 /** 当前打开预览的目标文件（null = 弹窗关闭）。 */
@@ -126,6 +139,9 @@ const loadFailures = ref(0)
 async function load(silent = false): Promise<void> {
   if (!silent) loading.value = true
   const mySeq = ++requestSeq
+  // 记下每一单此刻的状态：响应回来后拿它认出「哪几单刚刚变了」（下面的 rescan 要用）。
+  // 只认状态、不认整单 —— 与 statusChanged 同一个口径。
+  const statusBefore = new Map(orders.value.map((order) => [order.id, order.status]))
   try {
     const data = await orderApi.mine()
     // 只接受最后一次请求的响应：防止旧响应覆盖新数据
@@ -135,6 +151,12 @@ async function load(silent = false): Promise<void> {
     orders.value = data.orders
     site.value = data.site ?? site.value
     loadFailures.value = 0
+    // 状态变了的那几单：等 DOM 换成新状态之后，整行复核一遍（见 rescan）。
+    const changed = data.orders.filter((order) => {
+      const previous = statusBefore.get(order.id)
+      return previous !== undefined && previous !== order.status
+    })
+    if (changed.length) void nextTick(() => changed.forEach(rescan))
   } catch (error) {
     // 报错也只在「自己仍是最新请求」时提示：旧请求的失败盖在新数据之上，
     // 会让用户以为刚刷出来的列表是坏的。
@@ -235,10 +257,186 @@ async function withdraw(order: Order): Promise<void> {
     withdrawingId.value = null
   }
 }
+
+/* ---------- 走纸入位 ----------
+ * 订单行逐张入位、状态变了整行复核一遍、单号逐位读出、撤回时收走。四处都走 WAAPI
+ * （composables/page-motion.ts 的文件头讲了为什么不能靠模板上的过渡类：.wo 自带的
+ * transition 简写会把它们盖掉）。
+ *
+ * 入位分两条路，因为过渡组不给「跟着它一起挂上来」的那批行播入场（要 appear 才播）：
+ *  · 列表从空到有（数据到达、关掉「隐藏已取件」后整列回来）：行是和列表一起插进来的，
+ *    过渡组没有钩子可接 —— 改接外层那次换区的入场，直接把列表的子行整批送进来；
+ *  · 列表已有内容时又进来几行（轮询刷出新单）：这一条才是过渡组自己的 enter。
+ *  两条路最后都交给 stageRows：一批里不止一行才依次落位，单行进来立即入位。
+ *  轮询每 20 秒整体换一次数组，但 key 没变、行没有被重新插入，所以不会定时重播。 */
+const rootEl = ref<HTMLElement | null>(null)
+
+/** 刚下的那一单的单号：下单页交过来的（见 page-motion.ts 文件末尾），取过即清。 */
+let freshCode: string | null = takeFreshOrder()
+
+/** 这两种状态下，单号才是「要背下来去取件的那个数」。 */
+const PICKUP_STATES: ReadonlySet<string> = new Set(['可取件', '未取件'])
+
+/** 行顺着走纸的方向从左侧进纸入位（与换场时内容接入的方向同一侧）。 */
+const ROW_IN: Keyframe[] = [
+  { opacity: 0, transform: 'translate3d(-14px, 0, 0)' },
+  { opacity: 1, transform: 'none' },
+]
+
+/** 左缘的状态条从上往下压出来。原点写在两帧里而不是改行内样式：演完之后元素上不留残余。 */
+const BAR_DRAW: Keyframe[] = [
+  { transformOrigin: 'center top', transform: 'scaleY(0)' },
+  { transformOrigin: 'center top', transform: 'none' },
+]
+
+interface StagedRow {
+  el: HTMLElement
+  done: () => void
+}
+
+/** 单号读出来：每一位依次落进字模，外面那副括角跟着咬合一次 ——
+ *  这一单从「在打」变成了「来取」，要背下来的正是这一串。
+ *  reread：单号本来就在屏上（状态刚变成可取件），轮到哪一位哪一位才重新落下。 */
+function readPickupCode(row: HTMLElement, delay: number, reread = false): void {
+  const code = row.querySelector<HTMLElement>('[data-code]')
+  if (!code) return
+  landUnits(code, code.children, delay, { reread })
+  clampBrackets(code.parentElement, delay)
+}
+
+function stageRows(batch: StagedRow[]): void {
+  const inBatch = batch.length > 1
+  const rise = motionMs('--motion-dur-rise', 420)
+  const line = motionMs('--motion-dur-line', 520)
+  batch.forEach((item, index) => {
+    // 这一行自己就是装配序列里的整块（数据在面板让开之前就到了）：入位由装配那一套负责，
+    // 这里不再演一遍 —— 两套各排各的，行会落两次。
+    const assembled = item.el.classList.contains('asm-block')
+    const delay = afterAssembly(item.el) + (inBatch && !assembled ? staggerDelay(index) : 0)
+    if (assembled) {
+      item.done()
+    } else {
+      enter(
+        item.el,
+        ROW_IN,
+        { dur: '--motion-dur-rise', durFallback: 420, delay },
+        item.done,
+      )
+      // 状态条在行落定到一半时压出来：先有这张单，再有它「在哪一步」。
+      const bar = item.el.querySelector('.wo__bar')
+      if (bar) {
+        play(bar, BAR_DRAW, {
+          dur: '--motion-dur-clamp',
+          durFallback: 320,
+          ease: '--motion-ease-clamp',
+          delay: delay + rise * 0.55,
+        })
+      }
+    }
+    // 刚下的那一单（下单页交过来的单号）：落定之后整行扫一遍 —— 这张是刚从机器里出来的，
+    // 它的单号就是学生此刻要背下来的那一串，不论这一单现在走到哪一步。
+    if (!freshCode || item.el.dataset.pickup !== freshCode) return
+    freshCode = null
+    const landed = assembled
+      ? afterAssembly(item.el) + motionMs('--motion-dur-rack', 440) * 0.4
+      : delay + rise
+    scanRow(item.el, landed + stepMs('step'))
+    readPickupCode(item.el, landed + line * 0.5)
+  })
+}
+
+/** 外层换区的入场：进来的如果是列表，它肚子里的行就是一整批。 */
+function onListEnter(el: Element): void {
+  const list = el as HTMLElement
+  if (!list.matches('ul')) return
+  revealRows(Array.from(list.children, (row) => ({ el: row as HTMLElement, done: () => {} })))
+}
+
+/** 换场还盖着的时候先不入位：面板让开那一刻装配序列才挑块（RouteTransition），
+ *  这批行要是被挑中，入位归装配那一套（见 stageRows 开头的 asm-block）。
+ *  盖着的时候行本来就在，只是被闸板挡着；等露面再动，看到的才是入位。
+ *  没有换场时 whenRevealed 立即兑现，这两拍仍在渲染之前，不会先闪一下整行。 */
+function revealRows(batch: StagedRow[]): void {
+  void whenRevealed().then(() => {
+    void nextTick(() => stageRows(batch))
+  })
+}
+
+let entering: StagedRow[] = []
+let enterQueued = false
+
+/** 列表已有内容时新进来的行。同一拍里进来的算一批 —— 这个微任务在渲染之前跑完，
+ *  所以每一行的第一帧就是它自己的起点，不会先整行闪一下再入位。 */
+function onRowEnter(el: Element, done: () => void): void {
+  entering.push({ el: el as HTMLElement, done })
+  if (enterQueued) return
+  enterQueued = true
+  queueMicrotask(() => {
+    enterQueued = false
+    const batch = entering
+    entering = []
+    revealRows(batch)
+  })
+}
+
+/** 收走：顺着进来的方向退回去，同时高度收拢 —— 下面的行跟着连续地上移，
+ *  而不是等它消失后整列跳一下。 */
+function onRowLeave(el: Element, done: () => void): void {
+  const row = el as HTMLElement
+  // 高度在变的那几百毫秒里，行里的字不能溢到相邻的行上。
+  row.style.overflow = 'hidden'
+  const box = getComputedStyle(row)
+  leave(
+    row,
+    [
+      {
+        opacity: 1,
+        transform: 'none',
+        height: box.height,
+        paddingTop: box.paddingTop,
+        paddingBottom: box.paddingBottom,
+        borderTopWidth: box.borderTopWidth,
+        borderBottomWidth: box.borderBottomWidth,
+      },
+      {
+        opacity: 0,
+        transform: 'translate3d(-8px, 0, 0)',
+        height: '0px',
+        paddingTop: '0px',
+        paddingBottom: '0px',
+        borderTopWidth: '0px',
+        borderBottomWidth: '0px',
+      },
+    ],
+    { dur: '--motion-dur-slow', durFallback: 240, ease: '--motion-ease-in-out' },
+    done,
+  )
+}
+
+/** 某一单的状态变了（轮询带回来的）：整行扫一遍，状态条按新的颜色重新压出来；
+ *  变成可取件的那一单再把单号读一遍。状态标签自己的落章由 StatusTag 负责，这里只管行。 */
+function rescan(order: Order): void {
+  const row = rootEl.value?.querySelector<HTMLElement>(`li.wo[data-oid="${order.id}"]`)
+  if (!row) return
+  const line = motionMs('--motion-dur-line', 520)
+  scanRow(row)
+  const bar = row.querySelector('.wo__bar')
+  if (bar) {
+    play(bar, BAR_DRAW, {
+      dur: '--motion-dur-clamp',
+      durFallback: 320,
+      ease: '--motion-ease-clamp',
+      delay: line * 0.4,
+    })
+  }
+  if (PICKUP_STATES.has(order.status)) readPickupCode(row, line * 0.5, true)
+}
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
+  <!-- 不套自己的居中容器：栏宽由外壳给（.shell-column），页头、读数格与订单列表
+       的左右缘才和公告条、顶栏落在同一条线上。 -->
+  <div ref="rootEl">
     <PageHeader
       heading="md"
       title="我的订单"
@@ -291,13 +489,15 @@ async function withdraw(order: Order): Promise<void> {
     </Transition>
 
     <!-- 载入、两种空态与列表是互斥的整区状态；列表内部的新增/撤回仍由下面的
-         TransitionGroup 自己处理。 -->
+         TransitionGroup 自己处理。换区进来的是列表时，它肚子里的行在这一拍整批入位
+         （onListEnter —— 过渡组不给跟着它一起挂上来的那批行播入场）。 -->
     <Transition
       mode="out-in"
       enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
       enter-from-class="opacity-0 translate-y-1"
       leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
       leave-to-class="opacity-0"
+      @enter="onListEnter"
     >
     <!-- 空态之一：真的没有订单 -->
     <div v-if="loading && !orders.length" key="loading" class="flex flex-col gap-3">
@@ -314,7 +514,7 @@ async function withdraw(order: Order): Promise<void> {
         style="--bracket-arm: 22px"
       >
         <span class="readout">00 / QUEUE EMPTY</span>
-        <div class="mt-3 flex justify-center text-ink-4">
+        <div class="mt-3 flex justify-center text-ink-3">
           <Inbox :size="30" />
         </div>
         <p class="mt-3 text-sm font-semibold">队列为空</p>
@@ -331,7 +531,7 @@ async function withdraw(order: Order): Promise<void> {
     <div v-else-if="!visibleOrders.length" key="filtered-empty" class="grid place-items-center py-8">
       <div class="bracket-lg w-full max-w-md px-6 py-8 text-center" style="--bracket-arm: 22px">
         <span class="readout">FILTERED / {{ orders.length }} HIDDEN</span>
-        <div class="mt-3 flex justify-center text-ink-4">
+        <div class="mt-3 flex justify-center text-ink-3">
           <Inbox :size="30" />
         </div>
         <p class="mt-3 text-sm font-semibold">已取件订单已折叠</p>
@@ -344,33 +544,38 @@ async function withdraw(order: Order): Promise<void> {
 
     <!-- 列表用 TransitionGroup 而不是 Transition：接口每 20 秒轮询一次，数组是整体替换的，
          按 key 打补丁时只有「真正新进来」的订单会跑入场动画 —— 每次轮询都重放一遍的话
-         就是一屏东西在定时乱动。新订单从右侧切入，后面的项目只做让位移动。
-         move-class 管的是「新单插进来、后面的项往下让位」这一段位移（FLIP）。
+         就是一屏东西在定时乱动。新订单从左侧进纸入位，后面的项目只做让位移动。
+         入场与退场走的是上面的 onRowEnter / onRowLeave（WAAPI），不写过渡类：
+         .wo 自带的 transition 简写会把模板上的过渡类盖掉，写了也不生效。
+         enter-from-class 只负责一件事：Vue 的 enter 钩子要等到下一帧才调，这几拍里
+         行得先是看不见的，否则会先以终态闪一下、再跳回去入位。
+         move-class 管的是「新单插进来、后面的项往下让位」这一段位移（FLIP）——
+         同样是因为那条简写，这里的三个过渡类要带 ! 才压得过它。
          列表本体没有 gap：一条条的间距由 .wo 自己的 1px 上边线给，整列读成一张表。
 
          leave 只属于**用户自己按下的那个撤回**：这一页有两条会让条目消失的路径 ——
          轮询发现管理员那边删了单，和自己点撤回。前者补离场动画就变成了"定时闪烁"，
-         而这里写的是同一条 class，它管不到"是谁删的"。
+         而这里写的是同一个钩子，它管不到"是谁删的"。
          好在两者不会同时发生：撤回走的是 withdraw() → 立刻 load(true)，
          那一轮响应到达时数组已经少了一项，跑的就是这次 leave。
-         轮询删单极少见（管理员侧没有删单入口，只有撤回），出现时也只是没有动画而已 ——
-         这正是"宁可少动一次"的那一侧。 -->
+         轮询删单极少见（管理员侧没有删单入口，只有撤回），出现时也只是多收走一行而已。 -->
     <TransitionGroup
       v-else
       key="list"
       tag="ul"
       class="m-0 flex list-none flex-col p-0"
-      enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
-      enter-from-class="opacity-0 translate-x-1"
-      leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
-      leave-to-class="opacity-0"
-      move-class="transition duration-[var(--motion-dur-base)] ease-out"
+      move-class="!transition-[transform] !duration-[var(--motion-dur-base)] !ease-out"
+      enter-from-class="opacity-0"
+      @enter="onRowEnter"
+      @leave="onRowLeave"
     >
       <li
         v-for="order in visibleOrders"
         :key="order.id"
         class="wo"
         :style="{ '--wo-accent': STATUS_COLOR_VAR[order.status] }"
+        :data-oid="order.id"
+        :data-pickup="order.pickup_code"
       >
         <!-- 左缘状态色条：把「这一单在哪一步」从"读标签"降到"扫一眼"。 -->
         <span class="wo__bar" aria-hidden="true" />
@@ -444,10 +649,12 @@ async function withdraw(order: Order): Promise<void> {
               <span class="spec tech-label tech-label--cn tnum text-xs">
                 {{ orderTotalCopies(order) }}
               </span>
+              <!-- 纸张那一枚的左强调边取古铜：它压在订单行的白面上，淡琥珀描边在白面上
+                   看不见，等于这一枚没有边。 -->
               <span
                 v-if="order.paper_name"
                 class="spec tech-label tech-label--cn text-xs"
-                :style="{ '--spec-edge': 'var(--accent-tint-border)' }"
+                :style="{ '--spec-edge': 'var(--accent-text)' }"
               >
                 {{ paperLabel(order.paper_name) }}
               </span>
@@ -489,12 +696,19 @@ async function withdraw(order: Order): Promise<void> {
             </div>
             <div class="bracket-lg px-2.5 py-1.5" style="--bracket-arm: 16px">
               <div class="tech-label mb-0.5 text-ink-3 tech-label--cn text-xs">单号</div>
+              <!-- 单号按位拆开：读到它的时候每一位各自落进字模（readPickupCode）。
+                   平时与不拆没有差别 —— 字距仍由这一行统一管，每一位只是一个行内块。 -->
               <div
                 class="tnum font-heading text-2xl leading-none font-bold tracking-[0.1em]"
+                data-code
                 :style="order.status === '可取件' || order.status === '未取件'
                   ? { color: 'var(--accent-text)' } : undefined"
               >
-                {{ pickupCodeLabel(order.pickup_code) }}
+                <span
+                  v-for="(digit, index) in pickupCodeLabel(order.pickup_code)"
+                  :key="index"
+                  class="inline-block whitespace-pre"
+                >{{ digit }}</span>
               </div>
             </div>
           </div>
@@ -513,11 +727,13 @@ async function withdraw(order: Order): Promise<void> {
           <span v-if="site.pickup_hours"> · {{ site.pickup_hours }}</span>
         </p>
 
+        <!-- 待计费的单还没进打印队列：把「现在不能取」与「什么时候能取」写在卡片上，
+             免得学生到了取件点才扑空。语气照文案口径 —— 不写「请」。 -->
         <p
           v-if="order.status === '待计费'"
           class="spec mt-2.5 px-2.5 py-1.5 text-xs text-ink-2"
         >
-          尚未开始打印，请等状态变为「可取件」后再来取件。
+          尚未开始打印，等状态变为「可取件」后再来取件。
         </p>
 
         <!-- 预设服务那句话：学生看不到「自己下单时选了什么」会很没安全感，
@@ -567,7 +783,6 @@ async function withdraw(order: Order): Promise<void> {
       </li>
     </TransitionGroup>
     </Transition>
-
     <FilePreviewDialog
       :target="previewTarget"
       @close="previewTarget = null"

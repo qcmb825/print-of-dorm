@@ -29,6 +29,8 @@ import EmptyState from '@/components/EmptyState.vue'
 import FilePreviewDialog, { type PreviewTarget } from '@/components/FilePreviewDialog.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PrintDispatchDialog from '@/components/PrintDispatchDialog.vue'
+import { prefersReducedMotion, useRollText } from '@/composables/motion'
+import { staggerClass, useRevealed } from './motion-kit'
 import RoleTag from '@/components/RoleTag.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -44,7 +46,6 @@ import {
   paperLabel,
   pickupCodeLabel,
   priceLabel,
-  shortTime,
 } from '@/utils/format'
 import { resolveOrderFileParams } from '@/utils/orderFiles'
 
@@ -200,6 +201,21 @@ const flowFields = computed<Field[]>(() => {
   ]
 })
 
+/* ── 读出来 ──────────────────────────────────────────────────────────────
+ * 这一页是一张摊开的单据：面板落座之后，里面的行再逐行打出（.motion-stagger，
+ * 见模板）；金额与取件码是这一页的两个读数。
+ *
+ * 金额滚动（useRollText）。落座之前读数停在零上、而且整格不显示：数据多半在换场
+ * 盖着的时候就到了，那时就开始滚，看见的已经是停住的数。零这一格不能让人看见 ——
+ * 它不是这一单的金额。
+ * 取件码**不滚**，逐位落进字模：它是编号不是量，滚动时的中间值会被柜台念成另一个号
+ * （useRollText 自己的边界）；逐位落字时看到的每一位都是对的，只是还没到齐。
+ * 两样都等墨块落座（useRevealed）；减少动效下直接到位，不设「先藏后亮」那一段。 */
+const { revealed } = useRevealed()
+const seated = computed(() => revealed.value || prefersReducedMotion.value)
+const pickupDigits = computed(() => String(order.value?.pickup_code ?? '').split(''))
+const priceReadout = useRollText(() => (seated.value ? priceLabel(order.value?.price) : '¥0.00'))
+
 async function load(): Promise<void> {
   if (orderId.value === null) return
   loading.value = true
@@ -291,7 +307,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1000px]">
+  <!-- 栏宽由外壳给（.shell-column）。这一页原先自己收在 1000px 里居中，左缘比订单台缩进一截；
+       详情是一份要逐格核对的记录，几组字段各占一格，按栏宽排开。 -->
+  <div>
     <PageHeader
       :title="order ? `订单 #${order.id}` : '订单详情'"
       subtitle="订单信息与操作记录"
@@ -340,16 +358,19 @@ onMounted(() => {
           </div>
           <div class="flex shrink-0 flex-wrap items-center gap-2">
             <StatusTag :status="order.status" />
+            <!-- 未计费走三级墨：「未计费」是要读的状态，四级墨压白面不到 3:1。
+                 金额是读数：面板落座之后从零摆上来（见脚本「读出来」）；落座前整格不显示。 -->
             <span
               class="tnum font-heading text-xl font-bold"
+              :class="seated ? undefined : 'opacity-0'"
               :style="{
                 color:
                   order.price === null || order.price === undefined
-                    ? 'var(--text-quaternary)'
+                    ? 'var(--text-tertiary)'
                     : 'var(--accent-text)',
               }"
             >
-              {{ priceLabel(order.price) }}
+              {{ priceReadout }}
             </span>
           </div>
         </div>
@@ -357,22 +378,38 @@ onMounted(() => {
         <!-- 取件单号牌：**数字即图形**。取件核对时管理员照这串数字念、
              学生报这串数字取件，它是这一页被读次数最多的东西 ——
              不给它字段列表里的一格，给它全页最大的展示档位
-             （ignoredone 封面做法：数字占画面主角，标签退成一行小注记）。 -->
+             （ignoredone 封面做法：数字占画面主角，标签退成一行小注记）。
+             它也是这一页唯一的主读数，所以放在页面里唯一的一块墨面上（.ink-plate）。
+             墨面里不写 text-ink-* / text-accent-text（那是给浅底调的，压在墨上要么消失、
+             要么读错）：标签用 text-on-ink-muted，数字直接继承墨面的字色。 -->
         <div
           v-if="order.pickup_code"
-          class="mt-4 flex flex-wrap items-end justify-between gap-4 border-t pt-3"
-          style="border-color: var(--border)"
+          class="ink-plate mt-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 px-4 pt-3.5 pb-4"
         >
-          <span class="readout pb-1.5">取件单号 / PICKUP CODE</span>
+          <span class="tech-label pb-1.5 text-on-ink-muted tech-label--cn text-xs">
+            取件单号 / PICKUP CODE
+          </span>
+          <!-- 取件码逐位落进字模（关键帧与页头的巨题同一副 asm-unit-in，咬合曲线略过冲再坐实）。
+               墨块落座之前先占位不显示（seated）；减少动效下不落字、直接到位。 -->
           <span class="tnum ml-auto font-heading text-4xl leading-none font-bold tracking-[0.08em] sm:text-5xl">
-            {{ order.pickup_code }}
+            <template v-if="seated">
+              <span
+                v-for="(digit, index) in pickupDigits"
+                :key="index"
+                class="inline-block animate-[asm-unit-in_var(--motion-dur-clamp)_var(--motion-ease-clamp)_both] motion-reduce:animate-none"
+                :style="{ animationDelay: `calc(${index} * var(--motion-step))` }"
+              >{{ digit }}</span>
+            </template>
+            <span v-else class="opacity-0">{{ order.pickup_code }}</span>
           </span>
         </div>
 
         <!-- 「订单还在、文件没了」必须显式说出来：只把下载按钮置灰的话，
              管理员会以为是权限问题，跑去找人开权限而不是去找文件。
              但 **`file_exists === false` 不等于文件丢了** —— 预设单本来就没有文件，
-             后端给它的也是 false。少了 `!isPreset`，每张预设单进去都白白被诈一次。 -->
+             后端给它的也是 false。少了 `!isPreset`，每张预设单进去都白白被诈一次。
+             正文拆成「两行现状 + 两步处置」：现状是「键 ···· 值」，处置是编号条目 ——
+             「先确认、再决定」有先后，不能拆成无序的键值。sm 起排两列，横幅不往上撑高。 -->
         <NAlert
           v-if="!order.file_exists && !isPreset"
           type="warning"
@@ -380,8 +417,28 @@ onMounted(() => {
           class="mt-3"
           title="文件不存在 · 需人工处理"
         >
-          订单记录仍在，上传目录里已经找不到这份文件。先确认是否被手工清理过，
-          再决定这一单怎么处理。
+          <div class="grid gap-x-10 gap-y-2 sm:grid-cols-2">
+            <div class="field field--cn">
+              <span class="field__k">订单记录</span>
+              <span class="field__lead" />
+              <span class="field__v">仍在</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">这份文件</span>
+              <span class="field__lead" />
+              <span class="field__v">上传目录里已经找不到</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">01</span>
+              <span class="field__lead" />
+              <span class="field__v">先确认是否被手工清理过</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">02</span>
+              <span class="field__lead" />
+              <span class="field__v">再决定这一单怎么处理</span>
+            </div>
+          </div>
         </NAlert>
       </div>
 
@@ -393,10 +450,24 @@ onMounted(() => {
         <p class="whitespace-pre-wrap break-words text-sm leading-6">
           {{ order.preset_content }}
         </p>
-        <p class="mt-2 text-xs text-ink-3">
-          这一单没有上传文件 · 上面那段是下单当时的快照；
-          预设后来改过或删了，此处仍是学生当时看到的原文。
-        </p>
+        <!-- 说明句拆成「键 ···· 值」：三句说的都是「这一块的内容是什么、从哪来的」。 -->
+        <div class="measure mt-3 flex flex-col gap-2">
+          <div class="field field--cn">
+            <span class="field__k">文件</span>
+            <span class="field__lead" />
+            <span class="field__v">这一单没有上传</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">上面那段</span>
+            <span class="field__lead" />
+            <span class="field__v">下单当时的快照</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">预设后来改过或删了</span>
+            <span class="field__lead" />
+            <span class="field__v">此处仍是学生当时看到的原文</span>
+          </div>
+        </div>
       </section>
 
       <div class="mb-3 grid gap-3 sm:grid-cols-2">
@@ -405,7 +476,14 @@ onMounted(() => {
             打印要求
             <FileWarning v-if="!order.file_exists && !isPreset" :size="13" />
           </h3>
-          <dl class="divide-y" style="border-color: var(--border)">
+          <!-- 单据上的行逐行打出（.motion-stagger）。数据多半在换场盖着的时候就到了，那时播出来
+               没人看见 —— 露面之前先占位不显示，等面板落座（revealed）再换上错峰入场；
+               减少动效下退成一次淡入（base.css 里 .motion-stagger 那一段）。这一页的几张清单同一拍。 -->
+          <dl
+            class="divide-y"
+            style="border-color: var(--border)"
+            :class="staggerClass(revealed)"
+          >
             <div
               v-for="field in specFields"
               :key="field.label"
@@ -442,7 +520,11 @@ onMounted(() => {
         <div class="flex flex-col gap-3">
           <section class="panel p-4">
             <h3 class="tech-label mb-1 text-ink-3 tech-label--cn text-xs">下单人</h3>
-            <dl class="divide-y" style="border-color: var(--border)">
+            <dl
+              class="divide-y"
+              style="border-color: var(--border)"
+              :class="staggerClass(revealed)"
+            >
               <div
                 v-for="field in ownerFields"
                 :key="field.label"
@@ -459,7 +541,11 @@ onMounted(() => {
 
           <section class="panel p-4">
             <h3 class="tech-label mb-1 text-ink-3 tech-label--cn text-xs">流程信息</h3>
-            <dl class="divide-y" style="border-color: var(--border)">
+            <dl
+              class="divide-y"
+              style="border-color: var(--border)"
+              :class="staggerClass(revealed)"
+            >
               <div
                 v-for="field in flowFields"
                 :key="field.label"
@@ -481,6 +567,7 @@ onMounted(() => {
             <ul
               v-if="canDownload && order.files?.length"
               class="mt-3 space-y-1.5"
+              :class="staggerClass(revealed)"
             >
               <li
                 v-for="(file, index) in order.files"
@@ -501,7 +588,7 @@ onMounted(() => {
                     <span v-if="!file.exists">· 不在服务器上了</span>
                   </span>
                   <span
-                    class="block truncate text-2xs text-ink-3"
+                    class="block truncate text-xs text-ink-3"
                     :title="fileParamLine(file)"
                   >
                     {{ fileParamLine(file) }}
@@ -562,7 +649,7 @@ onMounted(() => {
                   <template #icon><Printer :size="14" /></template>
                   {{ order.print_sent_time && !order.print_error ? '重新下发到打印机' : '下发打印机' }}
                 </NButton>
-                <span v-if="order.print_sent_time" class="tnum text-2xs text-ink-3">
+                <span v-if="order.print_sent_time" class="tnum text-xs text-ink-3">
                   上次下发 {{ fullTime(order.print_sent_time) }}
                   <template v-if="order.print_job_id">· 任务号 {{ order.print_job_id }}</template>
                 </span>
@@ -585,7 +672,8 @@ onMounted(() => {
           <span class="text-ink-3">{{ logs.length }} 条</span>
         </h3>
 
-        <NTimeline v-if="logs.length">
+        <!-- 流水也逐条打出（错峰挂在时间线的根上，每一条是一个直接子元素）。 -->
+        <NTimeline v-if="logs.length" :class="staggerClass(revealed)">
           <!-- 倒序（最近的在最上面）：翻这一页最常见的目的是「现在到哪一步了、
                上一步是谁做的」，顺着读反而要先划过一堆旧记录。 -->
           <NTimelineItem
@@ -609,13 +697,26 @@ onMounted(() => {
         </NTimeline>
 
         <!-- 老订单在这张表里本来就是空的：留痕是这次升级才加的，
-             不能拿 orders 那几个时间戳倒推补几条（倒推出来的操作人只会是错的）。 -->
-        <p v-else class="text-xs leading-6 text-ink-3">
-          这一单暂无操作记录 · 留痕功能晚于订单本身，升级前的步骤不做倒推补录。
-        </p>
+             不能拿 orders 那几个时间戳倒推补几条（倒推出来的操作人只会是错的）。
+             空态的三个分句也走「键 ···· 值」，与这一页其余的说明同一个骨架。 -->
+        <div v-else class="measure flex flex-col gap-2">
+          <div class="field field--cn">
+            <span class="field__k">这一单</span>
+            <span class="field__lead" />
+            <span class="field__v">暂无操作记录</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">留痕功能</span>
+            <span class="field__lead" />
+            <span class="field__v">晚于订单本身</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">升级前的步骤</span>
+            <span class="field__lead" />
+            <span class="field__v">不做倒推补录</span>
+          </div>
+        </div>
       </section>
-
-      <p class="tech-label mt-3 text-ink-3 tech-label--cn text-xs">最后更新 {{ shortTime(order.update_time) }}</p>
     </template>
 
     <!-- 下发确认：与订单台共用 PrintDispatchDialog（打印机手选 + 文件逐份过目）。 -->
@@ -626,6 +727,6 @@ onMounted(() => {
       @close="printTarget = null"
       @dispatched="onPrintDispatched"
     />
-  <FilePreviewDialog :target="previewTarget" @close="previewTarget = null" />
+    <FilePreviewDialog :target="previewTarget" @close="previewTarget = null" />
   </div>
 </template>

@@ -43,6 +43,8 @@ import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { confirmAction } from '@/composables/feedback'
 import { normalizePrice, priceLabel } from '@/utils/format'
+import { ackLine } from '@/composables/page-motion'
+import { RollReadout } from './motion-kit'
 
 const message = useMessage()
 
@@ -84,6 +86,18 @@ const canSubmit = computed(
     && (form.price_double.trim() === '' || normalizePrice(form.price_double) !== null)
     && !saving.value,
 )
+
+/** 提交按钮灰着的原因（挂 title）。条件与 canSubmit 一一对应，只是把「哪一条没过」说出来：
+ *  灰着的按钮不说差在哪，等于让人对着一张填了一半的表猜。 */
+const itemSubmitBlockReason = computed(() => {
+  if (saving.value) return '保存中'
+  if (!form.paper.trim()) return '先填纸张'
+  if (!form.kind.trim()) return '先填类型'
+  if (normalizePrice(form.price_single) === null) return '单面价要是合法金额 · 最多两位小数'
+  if (form.price_double.trim() !== '' && normalizePrice(form.price_double) === null)
+    return '双面价填了就得是合法金额 · 这一档不支持双面就留空'
+  return null
+})
 
 /** 全局系数与说明 */
 const rules = reactive({ enabled: true, base_fee: '0', min_price: '0', notes: '' })
@@ -243,6 +257,14 @@ function payload(): PriceItemInput {
   }
 }
 
+/* ── 应答与读数 ──────────────────────────────────────────────────────────
+ * 三块会被改动的面板各留一个引用：改动成功后让面板上缘走一遍合闸线（ackLine，
+ * 见 composables/page-motion）。价目表里的单价与用量是裸的量，交给滚动读数（RollReadout）：
+ * 改完一档的价格，那一格从旧价摆到新价，而不是跳过去。 */
+const rulesPanel = ref<HTMLElement | null>(null)
+const itemPanel = ref<HTMLElement | null>(null)
+const tablePanel = ref<HTMLElement | null>(null)
+
 async function submitItem(): Promise<void> {
   if (!canSubmit.value) return
   saving.value = true
@@ -256,6 +278,9 @@ async function submitItem(): Promise<void> {
     }
     resetForm()
     await load()
+    // 应答：改的是这一张表单，落的是下面那张表 —— 两块面板各自报一声「存进去了」。
+    ackLine(itemPanel.value)
+    ackLine(tablePanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '保存未生效')
   } finally {
@@ -269,6 +294,7 @@ async function toggleActive(item: PriceItem): Promise<void> {
     await priceTableApi.setItemActive(item.id, next)
     message.success(next ? '价目项已启用 · 学生端可选' : '价目项已停用 · 学生端不再可选')
     await load()
+    ackLine(tablePanel.value)
   } catch (error) {
     message.error(
       error instanceof ApiError
@@ -295,6 +321,7 @@ async function removeItem(item: PriceItem): Promise<void> {
     await priceTableApi.removeItem(item.id)
     message.success('价目项已删除')
     await load()
+    ackLine(tablePanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '删除未生效')
   }
@@ -314,6 +341,7 @@ async function saveRules(): Promise<void> {
     fillRules(data.rules)
     lines.value = data.lines
     message.success('计价设置已保存 · 只影响之后下单的预估价')
+    ackLine(rulesPanel.value)
     await runPreview()
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '保存未生效')
@@ -326,7 +354,9 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1100px]">
+  <!-- 栏宽由外壳给（.shell-column）。这一页原先自己收在 1100px 里居中，与姊妹页的左缘对不上；
+       现在表格占满栏，表单与说明各自用 .measure 左对齐收窄。 -->
+  <div>
     <PageHeader
       title="价目表"
       subtitle="学生下单时选的档位与单价 · 预估价仅供参考，最终金额由接单人在订单台确认"
@@ -336,14 +366,20 @@ onMounted(load)
           <template #icon><RefreshCw :size="15" /></template>
           刷新
         </NButton>
-        <NButton size="small" :loading="saving" :disabled="loading || loadFailed" @click="saveRules()">
+        <NButton
+          size="small"
+          :loading="saving"
+          :disabled="loading || loadFailed"
+          :title="loadFailed ? '价目表没读到 · 先点「刷新」' : undefined"
+          @click="saveRules()"
+        >
           <template #icon><Save :size="15" /></template>
           保存计价设置
         </NButton>
       </template>
     </PageHeader>
 
-    <NAlert v-if="loadFailed" type="warning" class="mb-4" title="价目表读取失败">
+    <NAlert v-if="loadFailed" type="warning" class="mb-4" title="价目表读取失败" data-asm>
       点右上角「刷新」重试 · 读取失败时保存已禁用，避免用空规则覆盖线上配置。
     </NAlert>
 
@@ -351,19 +387,32 @@ onMounted(load)
 
     <template v-else-if="!loadFailed">
       <!-- 公式与全局系数 -->
-      <section class="panel mb-4 p-4">
+      <section ref="rulesPanel" class="panel mb-4 p-4">
         <h3 class="mb-2 flex items-center gap-2 font-heading text-base font-bold">
           <Calculator :size="15" style="color: var(--accent-text)" />
           公式与全局设置
         </h3>
-        <p class="text-sm leading-6 text-ink-2">
-          预估价 = 每单基础费 + 页数 × 份数 × 该档单价，再取「最低消费」与它的较大值。
-        </p>
-        <ul class="mt-2 flex list-none flex-col gap-1 p-0 text-xs text-ink-3">
-          <li v-for="line in lines" :key="line">{{ line }}</li>
-        </ul>
+        <!-- 公式排成规格行：两行就是「怎么算、再跟谁比」。服务端拼的那几行说明跟在后面，
+             一行一个编号 —— 不在这里拆它们的句式（拆了就是前端猜后端的话）。 -->
+        <div class="measure mb-3 flex flex-col gap-2">
+          <div class="field field--cn">
+            <span class="field__k">预估价</span>
+            <span class="field__lead" />
+            <span class="field__v">每单基础费 + 页数 × 份数 × 该档单价</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">再取</span>
+            <span class="field__lead" />
+            <span class="field__v">「最低消费」与它的较大值</span>
+          </div>
+          <div v-for="(line, index) in lines" :key="line" class="field field--cn">
+            <span class="field__k">{{ String(index + 1).padStart(2, '0') }}</span>
+            <span class="field__lead" />
+            <span class="field__v">{{ line }}</span>
+          </div>
+        </div>
 
-        <div class="mt-3 flex flex-wrap items-end gap-3">
+        <div class="flex flex-wrap items-end gap-3">
           <label class="flex cursor-pointer items-center gap-2 pb-2 text-sm">
             <NSwitch v-model:value="rules.enabled" :round="false" size="small" />
             <span :style="{ color: rules.enabled ? undefined : 'var(--text-tertiary)' }">
@@ -384,7 +433,7 @@ onMounted(load)
       </section>
 
       <!-- 价目项：新建 / 编辑 -->
-      <section class="panel mb-4 p-4">
+      <section ref="itemPanel" class="panel mb-4 p-4">
         <h3 class="mb-3 flex items-center gap-2 font-heading text-base font-bold">
           <component
             :is="editingId === null ? Plus : Pencil"
@@ -393,7 +442,9 @@ onMounted(load)
           />
           {{ editingId === null ? '新增一档' : `编辑第 ${editingId} 档` }}
         </h3>
-        <div class="grid gap-3 sm:grid-cols-2">
+        <!-- 表单收窄到阅读度量（.measure）：栏宽之后每一格会有六百多像素，
+             「纸张」「类型」这种一行就写得完的输入框铺那么宽，视线要横跨半屏才读到边。 -->
+        <div class="measure grid gap-3 sm:grid-cols-2">
           <NFormItem label="纸张" :show-feedback="false" class="!mb-0">
             <NInput
               v-model:value="form.paper"
@@ -441,16 +492,33 @@ onMounted(load)
             />
           </NFormItem>
         </div>
-        <p class="mt-2 text-xs text-ink-3">
-          最多两位小数。<strong>双面价留空 = 这一档不支持双面</strong>（相纸那一档就是）：
-          下单时双面选项直接消失。不要为了「看起来完整」填 0，那会被读成双面免费。
-        </p>
+        <!-- 填价的几条规矩排成规格行：三条都是「填什么 = 什么后果」，本来就是规格。 -->
+        <div class="measure mt-3 flex flex-col gap-2">
+          <div class="field field--cn">
+            <span class="field__k">小数位</span>
+            <span class="field__lead" />
+            <span class="field__v">最多两位</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">双面价留空</span>
+            <span class="field__lead" />
+            <span class="field__v">
+              <strong>= 这一档不支持双面</strong>（相纸那一档就是）：下单时双面选项直接消失
+            </span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">双面价填 0</span>
+            <span class="field__lead" />
+            <span class="field__v">会被读成双面免费，不要为了「看起来完整」去填</span>
+          </div>
+        </div>
         <div class="mt-3 flex items-center gap-2">
           <NButton
             type="primary"
             class="!font-bold"
             :loading="saving"
             :disabled="!canSubmit"
+            :title="itemSubmitBlockReason ?? undefined"
             @click="submitItem"
           >
             <template #icon><ReceiptText :size="15" /></template>
@@ -460,8 +528,9 @@ onMounted(load)
         </div>
       </section>
 
-      <!-- 价目项列表 -->
-      <section class="panel mb-4 p-4">
+      <!-- 价目项列表。单价与「用过」的次数是裸的量：滚动读数（RollReadout）——
+           改完一档的价格，这一格从旧价摆到新价。 -->
+      <section ref="tablePanel" class="panel mb-4 p-4">
         <h3 class="mb-3 font-heading text-base font-bold">
           价目表
           <span class="tech-label ml-2 text-ink-3 tech-label--cn text-xs">
@@ -485,15 +554,19 @@ onMounted(load)
         />
 
         <div v-else key="populated" class="overflow-x-auto">
+          <!-- 表头挂 .ink-head（与 NDataTable 的表头是同一块墨），th 上不再挂浅底的文字色；
+               th 与 td 左右各留 8px —— 墨带里的字不贴着带边，上下两行也对得齐。
+               停用的档整行退到三级墨，不再压 opacity：压到 55% 连价格都读不出，
+               而「要不要重新启用」恰恰要先看清它原来多少钱。 -->
           <table class="w-full border-collapse text-sm">
-            <thead>
-              <tr class="text-left text-xs text-ink-3">
-                <th class="border-b py-2 pr-3 font-normal" style="border-color: var(--border)">纸张</th>
-                <th class="border-b py-2 pr-3 font-normal" style="border-color: var(--border)">类型</th>
-                <th class="border-b py-2 pr-3 text-right font-normal" style="border-color: var(--border)">单面</th>
-                <th class="border-b py-2 pr-3 text-right font-normal" style="border-color: var(--border)">双面</th>
-                <th class="border-b py-2 pr-3 text-right font-normal" style="border-color: var(--border)">用过</th>
-                <th class="border-b py-2 font-normal" style="border-color: var(--border)">操作</th>
+            <thead class="ink-head">
+              <tr class="text-left text-xs">
+                <th class="px-2 py-2 font-bold">纸张</th>
+                <th class="px-2 py-2 font-bold">类型</th>
+                <th class="px-2 py-2 text-right font-bold">单面</th>
+                <th class="px-2 py-2 text-right font-bold">双面</th>
+                <th class="px-2 py-2 text-right font-bold">用过</th>
+                <th class="px-2 py-2 font-bold">操作</th>
               </tr>
             </thead>
             <TransitionGroup
@@ -507,34 +580,36 @@ onMounted(load)
               <tr
                 v-for="item in items"
                 :key="item.id"
-                :style="{ opacity: item.is_active === 0 ? 0.55 : 1 }"
+                :class="item.is_active === 0 && 'text-ink-3'"
               >
-                <td class="border-b py-2 pr-3 align-top" style="border-color: var(--border)">
+                <td class="border-b px-2 py-2 align-top" style="border-color: var(--border)">
                   {{ item.paper }}
                   <span v-if="item.is_active === 0" class="block text-xs text-ink-3">已停用</span>
                 </td>
-                <td class="border-b py-2 pr-3 align-top" style="border-color: var(--border)">
+                <td class="border-b px-2 py-2 align-top" style="border-color: var(--border)">
                   {{ item.kind }}
                   <span class="text-xs text-ink-3">· {{ COLOR_LABELS[item.color] }}</span>
                   <span v-if="item.note" class="block text-xs text-ink-3">{{ item.note }}</span>
                 </td>
                 <td
-                  class="tnum border-b py-2 pr-3 text-right align-top font-semibold"
+                  class="tnum border-b px-2 py-2 text-right align-top font-semibold"
                   style="border-color: var(--border)"
                 >
-                  {{ priceLabel(item.price_single) }}
+                  <RollReadout :value="priceLabel(item.price_single)" />
                 </td>
-                <td class="tnum border-b py-2 pr-3 text-right align-top" style="border-color: var(--border)">
-                  <span v-if="item.price_double !== null">{{ priceLabel(item.price_double) }}</span>
+                <td class="tnum border-b px-2 py-2 text-right align-top" style="border-color: var(--border)">
+                  <span v-if="item.price_double !== null">
+                    <RollReadout :value="priceLabel(item.price_double)" />
+                  </span>
                   <span v-else class="text-xs text-ink-3">不支持</span>
                 </td>
                 <td
-                  class="tnum border-b py-2 pr-3 text-right align-top text-xs text-ink-3"
+                  class="tnum border-b px-2 py-2 text-right align-top text-xs text-ink-3"
                   style="border-color: var(--border)"
                 >
-                  {{ item.used_count ?? 0 }}
+                  <RollReadout :value="item.used_count ?? 0" />
                 </td>
-                <td class="border-b py-2 align-top" style="border-color: var(--border)">
+                <td class="border-b px-2 py-2 align-top" style="border-color: var(--border)">
                   <div class="flex flex-wrap items-center gap-1">
                     <NButton size="tiny" quaternary @click="startEdit(item)">
                       <template #icon><Pencil :size="12" /></template>
@@ -559,10 +634,20 @@ onMounted(load)
       <!-- 说明（给学生看的那几条「注」） -->
       <section class="panel mb-4 p-4">
         <h3 class="mb-2 font-heading text-base font-bold">价目表说明</h3>
-        <p class="mb-3 text-xs text-ink-3">
-          学生打开「价目表」弹窗、机器人在 QQ 里发「价目表」时，这几句会原样显示在价格表下方。
-          一行一条，写清工艺差异与注意事项。
-        </p>
+        <div class="measure mb-3 flex flex-col gap-2">
+          <div class="field field--cn">
+            <span class="field__k">这几句</span>
+            <span class="field__lead" />
+            <span class="field__v">
+              学生打开「价目表」弹窗、机器人在 QQ 里发「价目表」时，原样显示在价格表下方
+            </span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">写法</span>
+            <span class="field__lead" />
+            <span class="field__v">一行一条，写清工艺差异与注意事项</span>
+          </div>
+        </div>
         <NInput
           v-model:value="rules.notes"
           type="textarea"
@@ -570,16 +655,30 @@ onMounted(load)
           show-count
           :autosize="{ minRows: 4, maxRows: 12 }"
           placeholder="例：彩色（全覆盖）指覆盖率超过 50%，或打印整张图片的情况。"
+          class="measure"
         />
       </section>
 
       <!-- 试算 -->
       <section class="panel p-4">
         <h3 class="mb-2 font-heading text-base font-bold">试算</h3>
-        <p class="mb-3 text-xs text-ink-3">
-          按<strong>已保存的</strong>价目表计算。表单里改过、尚未保存的，不参与试算：
-          试算回答的是「线上现在会算成多少」。
-        </p>
+        <div class="measure mb-3 flex flex-col gap-2">
+          <div class="field field--cn">
+            <span class="field__k">计算依据</span>
+            <span class="field__lead" />
+            <span class="field__v"><strong>已保存的</strong>价目表</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">表单里改过、尚未保存的</span>
+            <span class="field__lead" />
+            <span class="field__v">不参与试算</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">试算回答的</span>
+            <span class="field__lead" />
+            <span class="field__v">「线上现在会算成多少」</span>
+          </div>
+        </div>
         <div class="grid gap-3 sm:grid-cols-4">
           <NFormItem label="价目项" :show-feedback="false" class="!mb-0">
             <NSelect v-model:value="preview.price_item_id" :options="previewOptions" size="small" />
@@ -603,10 +702,11 @@ onMounted(load)
         <div class="mt-3 flex flex-wrap items-center gap-3">
           <NButton size="small" :loading="previewLoading" @click="runPreview()">试算</NButton>
           <span v-if="previewUnit !== null" class="text-xs text-ink-3">
-            这一档单价：<span class="tnum">{{ priceLabel(previewUnit) }}</span>
+            这一档单价：<span class="tnum"><RollReadout :value="priceLabel(previewUnit)" /></span>
           </span>
+          <!-- 试算出来的金额：从零摆上去，像算盘拨到位，而不是直接蹦出一个数。 -->
           <span v-if="previewPrice !== null" class="tnum text-sm font-bold">
-            预估 {{ priceLabel(previewPrice) }}
+            预估 <RollReadout :value="priceLabel(previewPrice)" />
           </span>
           <span v-else-if="previewNote" class="text-xs text-ink-3">{{ previewNote }}</span>
         </div>

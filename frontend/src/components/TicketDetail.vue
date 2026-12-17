@@ -16,6 +16,7 @@ import { NButton, NInput, NSpin, useMessage } from 'naive-ui'
 import { ApiError } from '@/api/client'
 import { ticketApi } from '@/api/endpoints'
 import type { TicketDetailResponse } from '@/api/types'
+import { enter, play, staggerDelay } from '@/composables/page-motion'
 import { TICKET_STATUS_LABEL } from '@/utils/format'
 
 const props = defineProps<{ ticketId: number; staff: boolean; currentUserId: number }>()
@@ -58,6 +59,48 @@ function isNearBottom(): boolean {
   const el = scroller.value
   if (!el) return true
   return el.scrollHeight - el.scrollTop - el.clientHeight < 80
+}
+
+/* ---------- 消息入场（走纸）----------
+ * 对方来的从左侧进纸、自己发的从右侧落座 —— 方向就是「谁说的」，与气泡各自靠的那一侧对得上。
+ * 刚打开一张工单时整段对话一起到：那一批按先后依次落位（同一拍里进来的算一批）。
+ * 单独到的那条对方的消息再把气泡的框闪一下古铜：内容已经在了，这一下只负责说「这条是刚到的」。
+ * 走 WAAPI（composables/page-motion）；减少动效下退成淡入，框不闪。 */
+let entering: { el: HTMLElement; done: () => void }[] = []
+let enterQueued = false
+
+function onMessageEnter(el: Element, done: () => void): void {
+  entering.push({ el: el as HTMLElement, done })
+  if (enterQueued) return
+  enterQueued = true
+  queueMicrotask(() => {
+    enterQueued = false
+    const batch = entering
+    entering = []
+    const inBatch = batch.length > 1
+    batch.forEach((item, index) => {
+      const mine = item.el.dataset.mine === '1'
+      const delay = inBatch ? staggerDelay(index) : 0
+      enter(
+        item.el,
+        [
+          { opacity: 0, transform: mine ? 'translate3d(14px, 0, 0)' : 'translate3d(-14px, 0, 0)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { dur: '--motion-dur-rise', durFallback: 420, delay },
+        item.done,
+      )
+      if (mine || inBatch) return
+      play(
+        item.el.querySelector('[data-bubble]'),
+        [
+          { borderColor: 'var(--accent-text)', offset: 0 },
+          { borderColor: 'var(--accent-text)', offset: 0.55 },
+        ],
+        { dur: '--motion-dur-line', durFallback: 520 },
+      )
+    })
+  })
 }
 
 async function load(): Promise<void> {
@@ -205,20 +248,21 @@ onBeforeUnmount(pause)
 
     <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
       <NSpin :show="loading && !messages.length">
-        <!-- 消息按 id 升序追加在末尾，所以新气泡从下方 4px 升起 —— 和「发出去的东西落在
-             列表底部」这件事在空间上对得上。 -->
+        <!-- 消息按 id 升序追加在末尾。入场的方向看是谁说的（onMessageEnter，WAAPI）：
+             对方的从左进纸、自己的从右落座；刚打开时整段对话依次落位。 -->
         <TransitionGroup
           tag="ul"
           class="flex list-none flex-col gap-3 p-0"
-          enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
-          enter-from-class="opacity-0 translate-x-1"
           move-class="transition duration-[var(--motion-dur-base)] ease-out"
+          enter-from-class="opacity-0"
+          @enter="onMessageEnter"
         >
           <li
             v-for="item in messages"
             :key="item.id"
             class="flex"
             :class="item.sender_id === currentUserId ? 'justify-end' : 'justify-start'"
+            :data-mine="item.sender_id === currentUserId ? '1' : '0'"
           >
             <div class="max-w-[86%]">
               <div
@@ -228,13 +272,16 @@ onBeforeUnmount(pause)
                 <span class="font-semibold">{{ item.sender_nickname ?? '（已注销）' }}</span>
                 <span class="tnum">{{ item.create_time?.slice(5, 16) ?? '' }}</span>
               </div>
+              <!-- 两种气泡各有一副看得出的框：自己的 = 淡琥珀面 + 古铜框，对方的 = 下沉面 + 墨线。
+                   谁说的靠这两副框分开，不靠「一边有边、一边没边」。 -->
               <div
                 class="border px-3 py-2 text-sm whitespace-pre-wrap break-words"
+                data-bubble
                 :style="
                   item.sender_id === currentUserId
                     ? {
-                        backgroundColor: 'var(--accent-tint)',
-                        borderColor: 'var(--accent-tint-border)',
+                        backgroundColor: 'var(--accent-tint-solid)',
+                        borderColor: 'var(--accent-text)',
                       }
                     : { backgroundColor: 'var(--muted)', borderColor: 'var(--border)' }
                 "

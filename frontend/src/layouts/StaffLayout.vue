@@ -17,7 +17,6 @@ import {
 } from '@lucide/vue'
 import { NDrawer, NDrawerContent, useMessage } from 'naive-ui'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import DecorStrip from '@/components/DecorStrip.vue'
 import MainChrome from '@/components/MainChrome.vue'
 import AnnouncementBar from '@/components/AnnouncementBar.vue'
 import BotHintCard from '@/components/BotHintCard.vue'
@@ -174,9 +173,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex min-h-full">
-    <!-- 侧栏同样去掉了卡底（原先是 60% 的 --card 半透明底）。现在全站的区块都只有
-         细线与留白，侧栏也只剩右侧那一条描边 —— 它是页面 chrome 的一部分，不再是一块面板。
+  <!-- data-shell：外壳级的取值挂在这一层（标准栏宽、横向留白），
+       顶栏、公告条、内容区都从这儿读 —— 三处的左右边缘才会落在同一条线上。
+       管理端的标准内容栏比学生端宽：这一端是九到十一列的表格，窄了要横向滚动。 -->
+  <div class="flex min-h-full" data-shell="staff" style="--shell-column: 87.5rem">
+    <!-- 侧栏同样没有卡底（原先是 60% 的 --card 半透明底）：它从头到脚都是纸色，
+         等高线与照准环从导航底下透过去。它不是一块面板，是页面 chrome 的一部分，
+         整条侧栏只有右侧那一条线、底部那块封条、以及压在封条上的账号区是「实」的。
          短视口下侧栏必须自己纵向滚动；sticky 超出的底部不会随主文档滚动变得可达。 -->
     <aside
       class="sticky top-0 hidden h-dvh w-[264px] shrink-0 flex-col overflow-y-auto border-r lg:flex"
@@ -185,10 +188,8 @@ onMounted(() => {
       <span class="vticks pointer-events-none absolute top-0 right-0 bottom-0" aria-hidden="true" />
       <!-- 品牌图标上挂着高级视图的隐藏入口（连点 5 次，见 onBrandClick）。
            .capture 是必须的：要在 RouterLink 自己处理之前决定这一下要不要放行。 -->
-      <div class="px-6 pt-6 pb-5" @click.capture="onBrandClick">
+      <div class="px-6 pt-6 pb-4" @click.capture="onBrandClick">
         <BrandMark />
-        <!-- 状态牌：纯装饰的技术读数，与页面标题下那行同一套字（.readout）。 -->
-        <p class="readout mt-3">STAFF CONSOLE</p>
       </div>
       <!-- 导航一项的文字：激活态走 --accent-text 而不是 --primary ——
            --primary 是给色条/色块用的，琥珀压在 --muted 上只有约 1.7:1，
@@ -212,20 +213,25 @@ onMounted(() => {
           {{ item.label }}
         </RouterLink>
       </nav>
-      <!-- 账号区下面一行是外壳动作（去学生端）。管理端这里有个反方向的缺口：
+      <!-- 账号区（mt-auto：它和下面的封条一起压到侧栏底部）。管理端这里有个反方向的缺口：
            学生端那边早就有一项「管理控制台」，管理端却只能手敲 URL 才能过去。
-           **亮暗切换按钮不在这里**：界面锁定亮色，见 ChromeActions 顶部注释。 -->
+           **亮暗切换按钮不在这里**：界面锁定亮色，见 ChromeActions 顶部注释。
+           这一块是**实色的白面**、下缘直接压在封条上，不放墨里：里面是 Naive 的账号菜单与一颗图标按钮，
+           它们的悬停底、焦点环都是按浅底调的，搬上墨面得整套另写。
+           实色是为了让它和封条读成同一件东西（白牌压在墨座上）：面一透明，等高线就从它底下透过去，
+           它与封条之间的那段内边距露出纸色，整块读成「悬在半空的一张半透明卡片」。
+           上边线留着：白面压在纸色上只差一步色差，没有这条线就看不出白牌从哪里开始。 -->
       <!-- 高级视图开着的时候给一条可见的提示。不给提示的话，管理员会分不清
            自己看到的界面是不是别人也这样 —— 而这两个界面恰恰是不同的。
            退出按钮只对已经打开的人可见，所以它不算泄露入口。
-           文字同样走 --accent-text：这行只有 11px，铺在 accent-tint-soft 上
-           --primary 只有 2.09:1，而小字要 4.5:1（--accent-text 在同底上 4.82:1）。 -->
+           文字同样走 --accent-text：琥珀当小字铺在这个底上读不出，小字要 4.5:1。
+           框是古铜：它是侧栏里唯一一块带色的面，淡琥珀描边撑不起它的边。 -->
       <div
         v-if="auth.advanced"
         class="mx-3 mb-2 flex items-center gap-2 border px-3 py-2 text-xs"
         style="
-          border-color: var(--accent-tint-border);
-          background-color: var(--accent-tint-soft);
+          border-color: var(--accent-text);
+          background-color: var(--accent-tint-soft-solid);
           color: var(--accent-text);
         "
       >
@@ -235,20 +241,30 @@ onMounted(() => {
           退出
         </button>
       </div>
-      <!-- 侧栏收尾带：整段 hazard 斜纹 + 超大 REV 读数 —— 侧栏底部的「封条」。 -->
-      <div class="mt-auto" aria-hidden="true">
-        <div class="hazard h-7" />
-        <div class="flex items-end justify-between px-3 pt-1.5">
-          <span class="font-heading text-xl leading-none font-bold whitespace-nowrap" style="color: var(--text-quaternary)">REV 2.006</span>
-          <span class="readout pb-0.5">AUTH · STAFF</span>
-        </div>
-      </div>
       <div
-        class="flex flex-col gap-1 border-t px-3 py-3"
-        style="border-color: var(--border)"
+        class="mt-auto flex flex-col gap-1 border-t px-3 py-3"
+        style="border-color: var(--border); background-color: var(--card)"
       >
         <UserMenu stacked class="min-w-0" />
         <ChromeActions student-switch />
+      </div>
+      <!-- 封条：侧栏的底座 —— 一块墨面（留黑的几处结构性位置之一），顶上一条琥珀斜纹。
+           整条侧栏只有这一块是墨：视线落到这里就知道柱子到头了。
+           上面写的是这台控制台自己的铭牌（名字 + 权限级别），原先「STAFF CONSOLE」
+           挂在品牌下面、「REV / AUTH」挂在底部，两处都是 45% 墨的小字 ——
+           现在并成这一块，读得清，也只读一遍。版号不在这里：每页的页脚带已经有一份。
+           斜纹、读数、刻度的颜色由 .ink-plate 就地换成琥珀与浅色，这里不用逐个写色。 -->
+      <div class="ink-plate" aria-hidden="true">
+        <div class="hazard h-1.5" />
+        <div class="px-5 pt-3 pb-4">
+          <div class="font-heading text-2xl leading-none font-bold tracking-tight whitespace-nowrap">
+            STAFF CONSOLE
+          </div>
+          <div class="mt-2 flex items-center gap-3">
+            <span class="readout">AUTH · STAFF</span>
+            <span class="ticks min-w-0 flex-1" />
+          </div>
+        </div>
       </div>
     </aside>
 
@@ -328,7 +344,9 @@ onMounted(() => {
 
       <AnnouncementBar />
 
-      <main class="sheet relative min-w-0 flex-1 overflow-x-clip px-4 py-6 sm:px-8 sm:py-10 lg:pr-10 lg:pl-12">
+      <!-- 横向留白读 .shell-gutter（与公告条同一组），栏宽读 .shell-column：
+           两者都来自这一层根元素上的 --shell-*，页面不要再套自己的居中容器。 -->
+      <main class="sheet shell-gutter relative min-w-0 flex-1 overflow-x-clip py-6 sm:py-10">
         <!-- 装饰四件套（括角/竖刻度/读数沟/幽灵字）见 MainChrome.vue；
              管理端的竖刻度要给侧栏让 8px。 -->
         <MainChrome vticks-class="lg:left-2" />
@@ -341,20 +359,20 @@ onMounted(() => {
              视差只留给**空壳装饰件**（括角 / 竖刻度 / 读数沟 / 水印 / 网格层）：
              它们没有后代、没有文字，位移的代价只有一次 GPU 变换。
              要在这一层上加回视差之前，先问一句「这里面有没有会重排或重绘的东西」。 -->
-        <div>
-          <RouterView v-slot="{ Component }">
-            <RouteTransition :transition-key="currentPath" profile="inline">
-              <component :is="Component" />
-            </RouteTransition>
-          </RouterView>
+        <div class="shell-column">
+          <div>
+            <RouterView v-slot="{ Component }">
+              <RouteTransition :transition-key="currentPath" profile="inline">
+                <component :is="Component" />
+              </RouteTransition>
+            </RouterView>
+          </div>
+          <!-- 页脚带：状态读数与印刷标记并在一条墨面上（两端外壳共用同一件）。 -->
+          <SheetFooter :page-no="pageNo" />
         </div>
-      <SheetFooter :page-no="pageNo" />
-      <!-- 装饰条：危险斜纹块 + 半调网点 + 括角坐标框 + 版号读数。
-           放在文档流末尾，所以永远不会压到内容上。 -->
-      <DecorStrip :code="route.meta.code" />
 
-      <!-- 左下角的斜切色块：四角里唯一"没有功能"的一角，用一块平行四边形压住空处。
-           它贴在左下、尺寸很小，且不载任何文字，所以不碰"纹理压文字"那条红线。 -->
+        <!-- 左下角的斜切色块：四角里唯一"没有功能"的一角，用一块平行四边形压住空处。
+             它贴在左下、尺寸很小，且不载任何文字，所以不碰"纹理压文字"那条红线。 -->
       <span
         class="cut pointer-events-none absolute bottom-6 left-0 h-3.5 w-10 bg-[var(--accent-tint)] lg:left-2.5"
         data-parallax

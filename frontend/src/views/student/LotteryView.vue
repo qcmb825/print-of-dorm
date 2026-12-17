@@ -16,7 +16,7 @@
  *  中奖邮件由后台线程发（不发站内通知），所以页面上没有「通知已发」这类状态；
  *  中没中，开奖后这一页就是权威 —— 状态列写「未通知」是邮件的事，不是结果的事。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RefreshCw, Trophy } from '@lucide/vue'
 import { NButton, NSkeleton } from 'naive-ui'
 import { useRouter } from 'vue-router'
@@ -26,6 +26,15 @@ import type { Lottery, LotteryPrize } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { notify } from '@/composables/feedback'
+import { whenRevealed } from '@/composables/motion'
+import {
+  afterAssembly,
+  clampIn,
+  enter,
+  landUnits,
+  motionMs,
+  staggerDelay,
+} from '@/composables/page-motion'
 import { fullTime } from '@/utils/format'
 
 const router = useRouter()
@@ -73,7 +82,10 @@ async function join(round: Lottery): Promise<void> {
   try {
     const data = await lotteryApi.join(round.id)
     notify.success(data.msg || '已加入')
+    // 记下参与前的名单：刷新回来之后，新出现的那几个名字要「落进」名单（见 landParticipants）。
+    const before = new Set(round.participants)
     await load()
+    landParticipants(round.id, before)
   } catch (error) {
     //    这里原本写「失败提示由全局拦截器弹」——**没有那个全局层**（main.ts 只挂
     //    provider、client.ts 只 reject），照那样写空 catch，学生点「我也要参与」
@@ -116,10 +128,83 @@ function onImageError(prizeId: number): void {
 }
 
 onMounted(load)
+
+/* ---------- 入位与回执（走纸）----------
+ *  · 卡片落位、奖品逐条出现：数据到了之后，每一期的卡片依次入位，随后卡片里的奖品档位逐条抬起 ——
+ *    先看见「这一期」，再看见「有哪些奖」。参与 / 撤回之后的刷新不重播（期次没变，卡片没有被重新插入）。
+ *  · 参与成功：名单里新出现的名字从略大处收拢落位 —— 「你的名字进去了」。
+ *  · 开奖：有人正在看着的这一期变成已开奖时，中奖名单那一块落位，名字逐个读出。
+ *  都走 WAAPI（composables/page-motion），减少动效下退成淡入或直接不播。 */
+const pageEl = ref<HTMLElement | null>(null)
+
+/** 卡片从下方入位（与装配里的整块同一个动作）。 */
+const CARD_IN: Keyframe[] = [
+  { opacity: 0, transform: 'translate3d(0, 14px, 0)' },
+  { opacity: 1, transform: 'none' },
+]
+
+/** 奖品档位从下方抬起（与装配里的行同一个动作）。 */
+const ROW_IN: Keyframe[] = [
+  { opacity: 0, transform: 'translate3d(0, 6px, 0)' },
+  { opacity: 1, transform: 'none' },
+]
+
+function stageCards(): void {
+  const cards = Array.from(pageEl.value?.querySelectorAll<HTMLElement>('section[data-round]') ?? [])
+  const rack = motionMs('--motion-dur-rack', 440)
+  cards.forEach((card, index) => {
+    // 卡片自己就是装配序列里的整块时，入位由装配那一套负责；这里只接着排它里面的奖品档位。
+    const assembled = card.classList.contains('asm-block')
+    const delay = afterAssembly(card) + (assembled ? 0 : staggerDelay(index, 'step-assembly'))
+    if (!assembled) {
+      enter(card, CARD_IN, { dur: '--motion-dur-rack', durFallback: 440, delay })
+    }
+    const prizes = Array.from(card.querySelectorAll<HTMLElement>('li[data-prize]'))
+    const at = delay + rack * 0.6
+    prizes.forEach((prize, row) => {
+      enter(prize, ROW_IN, { dur: '--motion-dur-slow', durFallback: 240, delay: at + staggerDelay(row) })
+    })
+  })
+}
+
+/** 期次的集合变了（数据到达、新一期上线）才重新排一遍；参与 / 撤回后的刷新不算。
+ *  换场还盖着的时候先不排：等露面再问「卡片在装配序列里排第几」（afterAssembly）才问得准。 */
+watch(
+  () => rounds.value.map((round) => round.id).join(','),
+  () => {
+    void whenRevealed().then(() => {
+      void nextTick(stageCards)
+    })
+  },
+)
+
+function landParticipants(roundId: number, before: ReadonlySet<string>): void {
+  const round = rounds.value.find((item) => item.id === roundId)
+  if (!round) return
+  const fresh = round.participants.filter((name) => !before.has(name))
+  if (!fresh.length) return
+  void nextTick(() => {
+    fresh.forEach((name) => {
+      const el = pageEl.value?.querySelector<HTMLElement>(`[data-participant="${CSS.escape(name)}"]`)
+      clampIn(el)
+    })
+  })
+}
+
+/** 开奖名单那一块落位：块先落，名单上的名字随后逐个读出。 */
+function onWinnersEnter(el: Element, done: () => void): void {
+  const block = el as HTMLElement
+  const rise = motionMs('--motion-dur-rise', 420)
+  enter(block, CARD_IN, { dur: '--motion-dur-rise', durFallback: 420 }, done)
+  const names = block.querySelector('[data-winners]')
+  if (names) landUnits(names, names.children, rise * 0.6)
+}
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
+  <!-- 不套自己的居中容器：栏宽由外壳给（.shell-column），页头与每一期卡片的
+       左右缘才和公告条、顶栏落在同一条线上。 -->
+  <div ref="pageEl">
     <PageHeader heading="md" :title="title" subtitle="一人一期一票 · 开奖前可撤回">
       <template #actions>
         <NButton size="small" quaternary :loading="loading" @click="load()">
@@ -169,40 +254,44 @@ onMounted(load)
           v-for="round in rounds"
           :key="round.id"
           class="panel panel-raised p-4 sm:p-5"
+          :data-round="round.id"
         >
+          <!-- 期次与开奖时刻两行里都是中文，不套 .readout（那是 12px 等宽 + 字距，
+               只给纯拉丁读数用）：走中文标签的 13px，时刻单独取等宽。
+               左边用 div 而不是 p：项目没引 preflight，p 自带上下各 1em 的外边距，
+               会把这一行凭空撑高。 -->
           <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <p class="readout">
+            <div class="tech-label tech-label--cn text-xs text-ink-3">
               #{{ round.id }} · {{ audienceHint(round) }}
-            </p>
-            <span class="readout">
-              {{ round.status === 'drawn'
-                ? `已开奖 · ${fullTime(round.drawn_at)}`
-                : `开奖 ${fullTime(round.draw_at)}` }}
+            </div>
+            <span class="tech-label tech-label--cn text-xs text-ink-3">
+              <template v-if="round.status === 'drawn'">已开奖 · <span class="tnum">{{ fullTime(round.drawn_at) }}</span></template>
+              <template v-else>开奖 <span class="tnum">{{ fullTime(round.draw_at) }}</span></template>
             </span>
           </div>
 
-          <!-- 初次打开就是已开奖时不补演；只有状态从未开奖变成已开奖时进入。 -->
-          <Transition
-            :appear="false"
-            enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
-            enter-from-class="opacity-0 translate-y-1"
-          >
+          <!-- 初次打开就是已开奖时不补演；只有状态从未开奖变成已开奖时进入。
+               入场与名单的逐个读出走 onWinnersEnter（WAAPI）。 -->
+          <Transition :appear="false" enter-from-class="opacity-0" @enter="onWinnersEnter">
+          <!-- 中奖名单这块压在卡片的白面上：底取淡琥珀的实底版（半透明的那支会把白面
+               一起换掉，幽灵字从名单底下透上来），描边取古铜 —— 淡琥珀描边在白面上看不见。 -->
           <div
             v-if="round.status === 'drawn'"
             class="mt-3 flex items-start gap-3 border p-3"
-            style="border-color: var(--accent-tint-border); background-color: var(--accent-tint-soft)"
+            style="border-color: var(--accent-text); background-color: var(--accent-tint-soft-solid)"
             role="status"
             aria-live="polite"
           >
             <Trophy :size="17" class="mt-0.5 shrink-0" style="color: var(--accent-text)" aria-hidden="true" />
             <div class="min-w-0 flex-1">
               <p class="text-sm font-bold">中奖名单</p>
-              <p class="mt-1 text-sm">
+              <!-- 名字各自是一个行内块，才能逐个落进字模（读屏不受影响：文本原样）。 -->
+              <p class="mt-1 text-sm" data-winners>
                 <template v-if="round.winners.length">
                   <span
                     v-for="(name, index) in round.winners"
                     :key="name"
-                    class="tnum font-semibold"
+                    class="tnum inline-block font-semibold"
                   >{{ index > 0 ? ' · ' : '' }}{{ name }}</span>
                 </template>
                 <span v-else class="text-ink-3">无人参与，本期未开出</span>
@@ -227,6 +316,7 @@ onMounted(load)
               v-for="(prize, index) in round.prizes"
               :key="prize.id"
               class="flex flex-wrap items-start gap-3"
+              :data-prize="prize.id"
             >
               <div
                 v-if="prize.has_image && !failedImages.has(prize.id)"
@@ -278,8 +368,9 @@ onMounted(load)
             </template>
             <template v-else-if="round.joined">
               <div class="flex flex-wrap items-center gap-2">
+                <!-- 撤回是一颗实心按钮（默认型：白面 + 墨框），不降成行内轻动作：
+                     它是「已参与」这一态下唯一能按的东西。 -->
                 <NButton
-                  secondary
                   :loading="actingId === round.id"
                   @click="withdraw(round)"
                 >
@@ -308,8 +399,9 @@ onMounted(load)
           <div class="mt-4 border-t pt-3.5" style="border-color: var(--border)">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <p class="text-sm font-bold">参与名单</p>
-              <span class="readout">
-                {{ round.participant_count }} 人
+              <!-- 人数这一行有中文（人 / 仅列前 N 位），走中文标签而不是 .readout。 -->
+              <span class="tech-label tech-label--cn text-xs text-ink-3">
+                <span class="tnum">{{ round.participant_count }}</span> 人
                 <template v-if="round.participants_truncated"> · 仅列前 {{ round.participant_limit }} 位</template>
               </span>
             </div>
@@ -318,6 +410,7 @@ onMounted(load)
                 v-for="name in round.participants"
                 :key="name"
                 class="inline-flex items-center gap-1.5"
+                :data-participant="name"
               >
                 {{ name }}
                 <Trophy
@@ -333,7 +426,8 @@ onMounted(load)
         </section>
       </div>
 
-      <p class="readout mt-4">中奖后到店报学号领取 · 结果同步发邮件</p>
+      <!-- 这一句是中文，不套 .readout：走中文标签的 13px。 -->
+      <p class="tech-label mt-4 tech-label--cn text-xs text-ink-3">中奖后到店报学号领取 · 结果同步发邮件</p>
     </template>
   </div>
 </template>

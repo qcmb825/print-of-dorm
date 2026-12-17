@@ -12,9 +12,18 @@ import {
   paperLabel,
   pickupCodeLabel,
 } from '@/utils/format'
+import { useRollText } from '@/composables/motion'
 
 const props = defineProps<{ order: Order | null }>()
 const emit = defineEmits<{ close: []; saved: []; failed: [] }>()
+
+/** 预估价那一格是裸的金额，做成滚动读数：弹窗每次打开，它从零摆到预填的那个数，
+ *  像仪表通电后的第一下。关着的时候读数停在零上（那一行这时不渲染，零不会被人看见），
+ *  所以下一单打开时又是从零摆起。减少动效下直接给终值（见 roll-up.ts）。 */
+const estimateReadout = useRollText(() => {
+  const estimate = props.order?.est_price
+  return estimate === null || estimate === undefined ? '¥0.00' : `¥${estimate.toFixed(2)}`
+})
 
 const message = useMessage()
 const priceInput = ref('')
@@ -117,7 +126,7 @@ async function submitPrice(): Promise<void> {
         系统按下单时的
         <template v-if="order.est_pages"> {{ order.est_pages }} 页 </template>
         文件估算为
-        <span class="tnum font-semibold text-ink">¥{{ order.est_price.toFixed(2) }}</span>
+        <span class="tnum font-semibold text-ink">{{ estimateReadout }}</span>
         · 已预填，可改；最终金额以你打开文件核定为准。
       </p>
 
@@ -154,6 +163,7 @@ async function submitPrice(): Promise<void> {
           class="!font-bold"
           :loading="pricing"
           :disabled="!priceInput.trim() || priceError !== null"
+          :title="priceInput.trim() === '' ? '先填金额' : (priceError ?? undefined)"
           @click="submitPrice"
         >
           {{ order && (order.price === null || order.price === undefined) ? '确认计费' : '保存金额' }}

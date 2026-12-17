@@ -15,6 +15,7 @@ import { printersApi } from '@/api/endpoints'
 import type { Printer as PrinterEntity } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import { confirmAction } from '@/composables/feedback'
+import { useRollText } from '@/composables/motion'
 
 const props = defineProps<{
   printers: PrinterEntity[]
@@ -23,6 +24,11 @@ const props = defineProps<{
 }>()
 
 const message = useMessage()
+
+/** 「启用几台 / 共几台」是两格裸的读数：滚动（useRollText）—— 停用一台之后，
+ *  数字从 2 摆到 1，而不是跳过去。减少动效下直接给终值（见 roll-up.ts）。 */
+const activeReadout = useRollText(() => props.printers.filter((p) => p.is_active === 1).length)
+const totalReadout = useRollText(() => props.printers.length)
 const editingPrinterId = ref<number | null>(null)
 const savingPrinter = ref(false)
 const probing = ref(false)
@@ -41,6 +47,14 @@ const canSubmitPrinter = computed(
     && printerForm.host.trim().length >= 3
     && !savingPrinter.value,
 )
+
+/** 提交按钮灰着的原因（挂 title）。条件与 canSubmitPrinter 一一对应，只是把「哪一条没过」说出来。 */
+const printerSubmitBlockReason = computed(() => {
+  if (savingPrinter.value) return '保存中'
+  if (printerForm.name.trim().length < 2) return '名称至少 2 个字符'
+  if (printerForm.host.trim().length < 3) return '先填主机地址（IP 或主机名）'
+  return null
+})
 
 const modeOptions = [
   { label: 'ipp（推荐：带份数/单双面/彩黑参数，拿得到任务号）', value: 'ipp' },
@@ -154,7 +168,7 @@ async function removePrinter(printer: PrinterEntity): Promise<void> {
       />
       {{ editingPrinterId === null ? '添加打印机' : `编辑打印机 #${editingPrinterId}` }}
       <span class="tech-label ml-2 text-ink-3 tech-label--cn text-xs">
-        启用 {{ printers.filter((p) => p.is_active === 1).length }} 台 / 共 {{ printers.length }} 台
+        启用 {{ activeReadout }} 台 / 共 {{ totalReadout }} 台
       </span>
     </h3>
 
@@ -174,7 +188,12 @@ async function removePrinter(printer: PrinterEntity): Promise<void> {
         />
       </NFormItem>
       <div class="flex items-end">
-        <NButton :loading="probing" :disabled="printerForm.host.trim().length < 3" @click="probePrinter">
+        <NButton
+          :loading="probing"
+          :disabled="printerForm.host.trim().length < 3"
+          :title="printerForm.host.trim().length < 3 ? '先填主机地址' : undefined"
+          @click="probePrinter"
+        >
           <template #icon><Search :size="14" /></template>
           探测
         </NButton>
@@ -202,11 +221,12 @@ async function removePrinter(printer: PrinterEntity): Promise<void> {
     </div>
 
     <div class="mt-3 flex items-center gap-2">
+      <!-- 默认按钮而不是主按钮：这个组件整段嵌在「打印选项」页里，那一页唯一的主按钮
+           是上方的「新建预设」；同一屏再放一颗黄的，两颗就都不像「主推进动作」了。 -->
       <NButton
-        type="primary"
-        class="!font-bold"
         :loading="savingPrinter"
         :disabled="!canSubmitPrinter"
+        :title="printerSubmitBlockReason ?? undefined"
         @click="submitPrinter"
       >
         <template #icon><Printer :size="15" /></template>
@@ -259,8 +279,10 @@ async function removePrinter(printer: PrinterEntity): Promise<void> {
           <span class="text-sm font-bold">{{ printer.name }}</span>
           <span class="tnum text-xs text-ink-2">{{ printer.host }}</span>
           <span class="tech-label tech-label--cn text-2xs text-ink-3 tech-label--cn">{{ printer.mode }}</span>
-          <span v-if="printer.is_active === 1" class="tech-label tech-label--cn text-2xs" style="color: var(--ok)">启用</span>
-          <span v-else class="tech-label tech-label--cn text-2xs" style="color: var(--warn)">停用</span>
+          <!-- 「启用 / 停用」是中文小标签：走 13px（text-xs），不跟旁边的拉丁读数一起用 12px ——
+               汉字在 12px 低于中文小标签的下限。 -->
+          <span v-if="printer.is_active === 1" class="tech-label tech-label--cn text-xs" style="color: var(--ok)">启用</span>
+          <span v-else class="tech-label tech-label--cn text-xs" style="color: var(--warn)">停用</span>
           <span class="ml-auto flex items-center gap-1">
             <NSwitch
               :round="false"
@@ -276,7 +298,7 @@ async function removePrinter(printer: PrinterEntity): Promise<void> {
               <template #icon><Trash2 :size="13" /></template>
             </NButton>
           </span>
-          <p class="tnum w-full text-2xs text-ink-3">
+          <p class="tnum w-full text-xs text-ink-3">
             #{{ printer.id }} · {{ printer.mode === 'ipp' ? `IPP ${printer.host}:${printer.port || 631}${printer.ipp_path}` : `RAW ${printer.host}:${printer.port || 9100}` }} · 添加人 {{ printer.author ?? '—' }}
           </p>
         </div>

@@ -11,7 +11,7 @@
  *  2. 动作文案、状态清单**全部来自后端响应**（`by_action` / `by_status`），
  *     前端不另抄一份：抄的那份不会报错，只会在后端调整时静静地过期。
  */
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, h, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { RefreshCw, Search, X } from '@lucide/vue'
 import { NButton, NDataTable, NDatePicker, NInput, NSelect } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
@@ -21,7 +21,9 @@ import type { OrderLogRow, OrderLogStatsResponse, OrderStatus } from '@/api/type
 import PageHeader from '@/components/PageHeader.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { notify } from '@/composables/feedback'
+import { prefersReducedMotion } from '@/composables/motion'
 import { LOG_ACTION_COLOR, fullTime } from '@/utils/format'
+import { RollReadout, staggerClass, useRevealed } from './motion-kit'
 
 const filters = reactive({
   range: null as [number, number] | null,
@@ -129,19 +131,62 @@ const trend = computed(() => {
 })
 const trendMax = computed(() => Math.max(1, ...(stats.value?.by_day ?? []).map((d) => d.count)))
 const showTrendCounts = computed(() => trend.value.length <= 12)
+/** 窄屏上逐日计数还画得下的最多天数。再多一格就只有二十来像素，三位数的计数在 12px
+ *  下会挤到邻居身上。9–12 天这一档在窄屏（sm 以下）不画计数那一排 —— 每根柱子的
+ *  title 与 aria-label 仍带着数字；也不靠图表内部横滚来换地方：页面滚动里再套一层
+ *  横向滚动，比少几个数字更伤使用。宽屏格子够宽，照画。 */
+const TREND_COUNTS_NARROW_MAX = 8
+/** 窄屏是否不画计数那一排。纵轴的上沿要跟着它走（见模板里纵轴那一列的 class）。 */
+const hideTrendCountsOnNarrow = computed(
+  () => showTrendCounts.value && trend.value.length > TREND_COUNTS_NARROW_MAX,
+)
+/** 这个天数以内天天都标日期，相邻两格都有字；再多就隔格标（见 showTrendDate）。 */
+const TREND_DENSE_DAYS = 7
 const trendGridStyle = computed(() => ({
   // 少数据也占据各自等分槽位，但柱子本身不随槽位无限变宽。
   gridTemplateColumns: `repeat(${Math.max(1, trend.value.length)}, minmax(0, 1fr))`,
   // 日期很多时只让图表内部横滚，不能把整个页面撑宽。
-  minWidth: `${Math.max(0, trend.value.length * 20 - 3)}px`,
+  //    格子下限跟着刻度字号走。天天标日期的那一档，相邻两格的「MM-DD」在 12px 等宽字下
+  //    各占 36px；栅格列是 minmax(0, 1fr)，文字撑不宽格子、只会压到邻居身上 ——
+  //    所以这一档的下限是「一个日期 + 格间距」。窄屏上宁可图表内部横滚，也不让刻度叠字。
+  //    超过这个天数就隔格标日期，相邻两格不会再同时排日期，维持原来 20px 的下限。
+  minWidth: `${Math.max(0, trend.value.length * (trend.value.length <= TREND_DENSE_DAYS ? 39 : 20) - 3)}px`,
 }))
 function showTrendDate(index: number): boolean {
   const count = trend.value.length
-  if (count <= 7 || index === 0 || index === count - 1) return true
+  if (count <= TREND_DENSE_DAYS || index === 0 || index === count - 1) return true
   // 六个标签已经能交代时间范围；首尾在上面强制保留。
   const step = Math.ceil((count - 1) / 5)
   return index % step === 0
 }
+
+/* ── 柱图生长 ────────────────────────────────────────────────────────────
+ * 柱子从基线长出来，而不是整排「已经在那儿」：每一根按序号错开一步，像走纸时逐格印上去。
+ * 起步分两种：换场盖着时挂上来的那一批等页面露面、所在面板落座（useRevealed）；
+ * 之后每一次查询拿到新统计，都从基线重新长一遍 —— 「整页换了一口气」的回响。
+ * 减少动效下不长：柱子直接停在自己的高度上。 */
+const { revealed, wait } = useRevealed()
+const barsEl = ref<HTMLElement | null>(null)
+const grown = ref(prefersReducedMotion.value)
+
+/** 先把柱子按回基线（这一下不带过渡），再放出来。中间强制读一次布局：不经过这一步，
+ *  两次改动会并进同一帧，浏览器看不到「从 0 到 1」的变化，过渡不会起跑。
+ *  不用 rAF：它在后台标签页里会整个停住，柱子会一直缩在基线上。 */
+async function regrow(): Promise<void> {
+  if (prefersReducedMotion.value || !barsEl.value) return
+  grown.value = false
+  await nextTick()
+  barsEl.value.getBoundingClientRect()
+  grown.value = true
+}
+
+watch(revealed, (on) => {
+  if (on) grown.value = true
+})
+watch(stats, () => {
+  // 首次那一批交给上面那条（页面还没露面，长出来也没人看见）；露面之后到的数据才在这里重长。
+  if (revealed.value) void regrow()
+})
 
 const statusFlow = computed(() => (stats.value?.by_status ?? []).filter((s) => s.count > 0))
 
@@ -184,7 +229,7 @@ const columns = computed<DataTableColumns<OrderLogRow>>(() => [
     render: (row) =>
       row.to_status
         ? h(StatusTag, { status: row.to_status, size: 'sm' })
-        : h('span', { class: 'text-xs text-ink-4' }, '—'),
+        : h('span', { class: 'text-xs text-ink-3' }, '—'),
   },
   {
     title: '操作人',
@@ -192,8 +237,9 @@ const columns = computed<DataTableColumns<OrderLogRow>>(() => [
     width: 150,
     render: (row) =>
       h('span', { class: 'text-xs' }, [
-        row.actor_nickname ?? h('span', { class: 'opacity-50' }, '（无归属）'),
-        row.actor_role_label ? h('span', { class: 'ml-1 text-xs text-ink-4' },
+        // 「无归属」与角色是要读的内容：退一档走三级墨，不走透明度（对比度会随底色漂）
+        row.actor_nickname ?? h('span', { class: 'text-ink-3' }, '（无归属）'),
+        row.actor_role_label ? h('span', { class: 'ml-1 text-xs text-ink-3' },
                                  `· ${row.actor_role_label}`) : null,
       ]),
   },
@@ -241,7 +287,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1400px]">
+  <div>
     <PageHeader title="历史记录" subtitle="全部订单操作留痕 · 按时间 / 类型 / 结果状态 / 关键词筛选">
       <template #actions>
         <NButton size="small" quaternary :loading="loading" @click="load">
@@ -251,11 +297,12 @@ onMounted(() => {
       </template>
     </PageHeader>
 
-    <!-- 筛选区 -->
+    <!-- 筛选区。四个标签是中文：走 .tech-label--cn（标题字族、13px、不加字距），
+         不套 .readout —— 等宽加字距是给拉丁读数准备的，汉字套上去会被字距拉散。 -->
     <section class="panel panel-raised mb-3 p-3.5 sm:p-4">
       <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <label class="flex flex-col gap-1">
-          <span class="tech-label text-ink-4">时间范围</span>
+          <span class="tech-label text-ink-3 tech-label--cn text-xs">时间范围</span>
           <NDatePicker
             v-model:value="filters.range"
             type="daterange"
@@ -266,7 +313,7 @@ onMounted(() => {
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="tech-label text-ink-4">操作类型</span>
+          <span class="tech-label text-ink-3 tech-label--cn text-xs">操作类型</span>
           <NSelect
             v-model:value="filters.action"
             :options="actionOptions"
@@ -277,7 +324,7 @@ onMounted(() => {
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="tech-label text-ink-4">结果状态</span>
+          <span class="tech-label text-ink-3 tech-label--cn text-xs">结果状态</span>
           <NSelect
             v-model:value="filters.status"
             :options="statusOptions"
@@ -288,7 +335,7 @@ onMounted(() => {
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="tech-label text-ink-4">关键词</span>
+          <span class="tech-label text-ink-3 tech-label--cn text-xs">关键词</span>
           <div class="flex gap-2">
             <NInput
               v-model:value="filters.q"
@@ -304,7 +351,7 @@ onMounted(() => {
           </div>
         </label>
       </div>
-      <div v-if="hasFilters" class="mt-2 flex items-center gap-2 text-xs text-ink-4">
+      <div v-if="hasFilters" class="mt-2 flex items-center gap-2 text-xs text-ink-3">
         <NButton size="tiny" quaternary @click="resetFilters">
           <template #icon><X :size="13" /></template>
           清除筛选
@@ -318,15 +365,22 @@ onMounted(() => {
       <div class="panel panel-raised p-3.5 sm:p-4 lg:col-span-2">
         <div class="mb-2 flex items-baseline justify-between gap-2">
           <h2 class="font-heading text-sm font-bold">操作类型分布</h2>
-          <span class="tnum text-xs text-ink-4">共 {{ stats.total }} 条</span>
+          <span class="tnum text-xs text-ink-3">共 {{ stats.total }} 条</span>
         </div>
-        <!-- 十种动作全给（含 0）：少给一种，那种就永远筛不出来，界面上还看不出来少了什么 -->
-        <div class="flex flex-wrap gap-1.5">
+        <!-- 十种动作全给（含 0）：少给一种，那种就永远筛不出来，界面上还看不出来少了什么。
+             计数为 0 的那一格靠三级墨退一档，不靠透明度 —— 整格压淡，动作名跟着读不出。
+             小格逐个点亮：.motion-stagger 给 40ms 的错峰。数据多半在换场盖着的时候就到了，
+             那时播出来没人看见 —— 所以露面之前先让它们占位但不显示，等面板落座（revealed）
+             再换上错峰入场；减少动效下退成一次淡入（base.css 里 .motion-stagger 那一段）。 -->
+        <div
+          class="flex flex-wrap gap-1.5"
+          :class="staggerClass(revealed)"
+        >
           <span
             v-for="item in stats.by_action"
             :key="item.action"
             class="flex items-center gap-1.5 px-2 py-1 text-xs"
-            :class="item.count === 0 ? 'opacity-45' : ''"
+            :class="item.count === 0 ? 'text-ink-3' : ''"
             style="background-color: var(--muted)"
           >
             <span
@@ -341,49 +395,69 @@ onMounted(() => {
         <div class="mt-3">
           <div class="mb-1 flex items-baseline justify-between">
             <h2 class="font-heading text-sm font-bold">按天记录数</h2>
-            <span class="text-xs text-ink-4">
+            <span class="text-xs text-ink-3">
               {{ trend.length }} 天有记录 · 最多显示最近 60 天
             </span>
           </div>
           <!-- 计数、柱子和日期共用同一组列，任何宽度下都不会各排各的。
-               柱宽封顶，避免只筛出一天时唯一一根柱子撑成整行色块。 -->
+               柱宽封顶，避免只筛出一天时唯一一根柱子撑成整行色块。
+               刻度是纯数字，走 12px 下限（text-2xs）；两行刻度的行高都是定死的 16px，
+               字号提到 12px 之后一行仍然装得下，不会把柱子那一排顶高。
+               窄屏不画计数那一排时（见 hideTrendCountsOnNarrow），纵轴必须同步去掉让位的
+               那段上边距 —— 两处靠同一个断点（sm）对齐，差一处纵轴的「0」就会悬在柱底上方。 -->
           <div v-if="trend.length" class="mt-2 flex gap-2">
             <div
-              class="flex h-16 shrink-0 flex-col justify-between text-right text-[10px] leading-none text-ink-3 tnum"
-              :class="showTrendCounts ? 'mt-4' : ''"
+              class="flex h-16 shrink-0 flex-col justify-between text-right text-2xs leading-none text-ink-3 tnum"
+              :class="showTrendCounts ? (hideTrendCountsOnNarrow ? 'sm:mt-4' : 'mt-4') : ''"
               aria-hidden="true"
             >
-              <span>{{ trendMax }}</span>
+              <!-- 纵轴的上限与逐日计数都是裸的量：滚动读数（RollReadout），与柱子同拍起步。 -->
+              <span><RollReadout :value="trendMax" :wait="wait" /></span>
               <span>0</span>
             </div>
             <div class="min-w-0 flex-1 overflow-x-auto pb-1">
-              <div v-if="showTrendCounts" class="grid h-4 gap-[3px]" :style="trendGridStyle">
+              <div
+                v-if="showTrendCounts"
+                class="h-4 gap-[3px]"
+                :class="hideTrendCountsOnNarrow ? 'hidden sm:grid' : 'grid'"
+                :style="trendGridStyle"
+              >
                 <span
                   v-for="day in trend"
                   :key="day.date"
-                  class="text-center text-[10px] leading-none text-ink-3 tnum"
-                >{{ day.count }}</span>
+                  class="text-center text-2xs leading-none text-ink-3 tnum"
+                >
+                  <RollReadout :value="day.count" :wait="wait" />
+                </span>
               </div>
-              <div class="grid h-16 items-end gap-[3px] border-b" :style="trendGridStyle">
+              <div ref="barsEl" class="grid h-16 items-end gap-[3px] border-b" :style="trendGridStyle">
                 <div
-                  v-for="day in trend"
+                  v-for="(day, index) in trend"
                   :key="day.date"
                   class="flex h-full min-w-0 items-end"
                 >
+                  <!-- 柱子从基线长出来（grown，见脚本）：过渡类只在放出来的那一拍挂上，
+                       按回基线的那一下必须是瞬时的。长完之后元素上不留 transform。 -->
                   <div
                     class="mx-auto w-full max-w-[22px]"
+                    :class="grown
+                      ? 'origin-bottom transition-[transform] duration-[var(--motion-dur-rack)] ease-[var(--motion-ease-out)] motion-reduce:transition-none'
+                      : 'transition-none'"
                     role="img"
                     :aria-label="`${day.date}：${day.count} 条`"
                     :style="{
                       height: `max(2px, ${day.percent}%)`,
                       backgroundColor: 'var(--primary)',
                       opacity: 0.75,
+                      transform: grown ? undefined : 'scaleY(0)',
+                      // 逐根错开一步；十根之后不再往后推（与装配的行同一个上限），末尾不用干等。
+                      transitionDelay: `calc(${Math.min(index, 11)} * var(--motion-step))`,
                     }"
                     :title="`${day.date}：${day.count} 条`"
                   />
                 </div>
               </div>
-              <div class="mt-1 grid h-4 gap-[3px] text-[10px] leading-none text-ink-3 tnum" :style="trendGridStyle">
+              <div class="mt-1 grid h-4 gap-[3px] text-2xs leading-none text-ink-3 tnum" :style="trendGridStyle">
                 <span
                   v-for="(day, index) in trend"
                   :key="day.date"
@@ -394,13 +468,18 @@ onMounted(() => {
               </div>
             </div>
           </div>
-          <p v-else class="text-xs text-ink-4">此范围内无记录</p>
+          <p v-else class="text-xs text-ink-3">此范围内无记录</p>
         </div>
       </div>
 
       <div class="panel panel-raised p-3.5 sm:p-4">
         <h2 class="mb-2 font-heading text-sm font-bold">状态流转</h2>
-        <dl v-if="statusFlow.length" class="grid gap-1.5">
+        <!-- 两张清单与上面的小格同一拍：露面之后逐项入场。 -->
+        <dl
+          v-if="statusFlow.length"
+          class="grid gap-1.5"
+          :class="staggerClass(revealed)"
+        >
           <div
             v-for="item in statusFlow"
             :key="item.status"
@@ -411,10 +490,14 @@ onMounted(() => {
             <dd class="tnum m-0 font-semibold">{{ item.count }}</dd>
           </div>
         </dl>
-        <p v-else class="text-xs text-ink-4">此范围内无状态变更记录</p>
+        <p v-else class="text-xs text-ink-3">此范围内无状态变更记录</p>
 
         <h2 class="mt-3 mb-1.5 font-heading text-sm font-bold">操作人排行</h2>
-        <ol v-if="stats.by_actor.length" class="m-0 list-none p-0 text-xs">
+        <ol
+          v-if="stats.by_actor.length"
+          class="m-0 list-none p-0 text-xs"
+          :class="staggerClass(revealed)"
+        >
           <li
             v-for="(item, index) in stats.by_actor"
             :key="`${item.nickname}-${index}`"
@@ -422,12 +505,12 @@ onMounted(() => {
             style="border-color: var(--border)"
           >
             <span>{{ item.nickname ?? '（无归属）' }}
-              <span class="text-ink-4">· {{ item.role_label ?? '—' }}</span>
+              <span class="text-ink-3">· {{ item.role_label ?? '—' }}</span>
             </span>
             <b class="tnum">{{ item.count }}</b>
           </li>
         </ol>
-        <p v-else class="text-xs text-ink-4">此范围内无记录</p>
+        <p v-else class="text-xs text-ink-3">此范围内无记录</p>
       </div>
     </section>
 

@@ -174,8 +174,9 @@ function close(): void {
       </template>
       <template #suffix>
         <!-- 回车才是主入口（柜台是键盘操作），但按钮也得有：不是所有人都知道
-             这个框能直接回车，而他会去找一颗「查一下」的按钮。 -->
-        <NButton size="tiny" type="primary" :loading="looking" @click="lookup">核对</NButton>
+             这个框能直接回车，而他会去找一颗「查一下」的按钮。
+             默认按钮而不是主按钮：这个弹窗里唯一的主按钮是「确认取件」，「核对」只是它前面的一步。 -->
+        <NButton size="tiny" :loading="looking" @click="lookup">核对</NButton>
       </template>
     </NInput>
 

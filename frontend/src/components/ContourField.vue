@@ -38,11 +38,15 @@ const PATHS: ContourPath[] = [
     aria-hidden="true"
     focusable="false"
   >
+    <!-- pathLength="1" 把每条线的长度归一成 1：开机后「描一遍」的动效按画了几成来排，
+         不必知道每条线的真实弧长（样式见 base.css 的 contour-draw）。 -->
     <path
       v-for="(p, i) in PATHS"
       :key="i"
       :d="p.d"
+      pathLength="1"
       :class="{ 'contour-field__major': p.major }"
+      :style="{ '--path-i': i }"
     />
   </svg>
 </template>

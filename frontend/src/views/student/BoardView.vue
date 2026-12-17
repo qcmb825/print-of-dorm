@@ -15,16 +15,25 @@
  *
  *  不复用 /api/my-stats：那条只查我自己，而管理端的 /api/admin/stats 又带
  *  账号数、工作量分布和营业额，整条开给学生会一并漏出去。 */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue'
 import { Inbox, RefreshCw } from '@lucide/vue'
 import { NButton, NSkeleton } from 'naive-ui'
 import { ApiError } from '@/api/client'
 import { boardApi } from '@/api/endpoints'
-import type { Board, ServiceBoard } from '@/api/types'
+import { ORDER_STATUSES, type Board, type OrderStatus, type ServiceBoard } from '@/api/types'
 import PageHeader from '@/components/PageHeader.vue'
 import StatCell from '@/components/StatCell.vue'
 import { notify } from '@/composables/feedback'
-import { useValueTick } from '@/composables/motion'
+import { useRollText, useValueTick, whenRevealed } from '@/composables/motion'
+import {
+  afterAssembly,
+  enter,
+  motionMs,
+  play,
+  revealBlocks,
+  stamp,
+  staggerDelay,
+} from '@/composables/page-motion'
 import { STATUS_COLOR_VAR } from '@/utils/format'
 
 const board = ref<ServiceBoard | null>(null)
@@ -97,14 +106,115 @@ const tickActive = useValueTick(() => mine.value?.active)
 const tickTotal = useValueTick(() => mine.value?.total)
 const tickRank = useValueTick(() => mineRankText.value)
 
+/* ---------- 读数与入位（走纸）----------
+ * 四格读数的滚动与「变了亮一下」由 StatCell 自己负责。这一页另外三处，都走 composables/page-motion：
+ *  ① 排队各档的数：与四格同一套滚动（useRollText）。每档各拿一个实例 —— 这个组合函数只能在
+ *     组件的 setup 里建，不能等数据到了再按行去建；档位是一个封闭集合（ORDER_STATUSES），
+ *     所以按它逐个建好，后端给哪几档就显示哪几档。
+ *  ② 榜单整批入位：行逐条落下，随后每一行的尺条从零充到它的单数 —— 先看见名次，再看见「差多少」。
+ *  ③ 名次换了人：刷新之后某个名次上的昵称变了，那一行亮一下、名次数落章。榜是按名次排的，
+ *     换人不会让行上下移动，不给这一下就看不出「刚才谁超过去了」。 */
+const boardEl = ref<HTMLElement | null>(null)
+
+const queueCounts = new Map<OrderStatus, Ref<string>>(
+  ORDER_STATUSES.map((status) => {
+    const rolled = useRollText(
+      () => queue.value?.statuses.find((row) => row.status === status)?.count ?? 0,
+      { wait: whenRevealed },
+    )
+    return [status, rolled]
+  }),
+)
+
+/** 榜单的一行从下方抬起（与装配里表格的行同一个动作）。 */
+const ROW_IN: Keyframe[] = [
+  { opacity: 0, transform: 'translate3d(0, 6px, 0)' },
+  { opacity: 1, transform: 'none' },
+]
+
+/** 榜单整批入位。scope 是装着这些行的那一块（首次是整页，切榜时是那一块换上来的内容）。 */
+function stageRanking(scope: ParentNode): void {
+  const rows = Array.from(scope.querySelectorAll<HTMLElement>('li[data-rank]'))
+  if (!rows.length) return
+  // 这一块如果还排在装配序列里，先等它落了大半（理由见 page-motion 的 afterAssembly）。
+  const base = afterAssembly(rows[0])
+  const slow = motionMs('--motion-dur-slow', 240)
+  rows.forEach((row, index) => {
+    const delay = base + staggerDelay(index)
+    enter(row, ROW_IN, { dur: '--motion-dur-slow', durFallback: 240, delay })
+    // 尺条在行落定之后才充：目标宽度就是模板上写好的那个（fill.style.width），这里不另算。
+    const fill = row.querySelector<HTMLElement>('.ruler__fill')
+    if (fill) {
+      play(fill, [{ width: '0%' }, { width: fill.style.width }], {
+        dur: '--motion-dur-rack',
+        durFallback: 440,
+        ease: '--motion-ease-feed',
+        delay: delay + slow * 0.6,
+      })
+    }
+  })
+}
+
+/** 换场还盖着的时候先不排：面板让开那一刻装配序列才挑块，等露面再问「装着它们的那块面板
+ *  排在第几」（afterAssembly）才问得准。没有换场时 whenRevealed 立即兑现，仍在渲染之前。 */
+function revealRanking(scope: ParentNode): void {
+  void whenRevealed().then(() => {
+    void nextTick(() => stageRanking(scope))
+  })
+}
+
+/** 数据第一次到：整页换上来的时候没有过渡可接，等下一拍直接从根节点上找那些行。 */
+watch(
+  () => board.value !== null,
+  (has) => {
+    if (!has || !boardEl.value) return
+    void whenRevealed().then(() => {
+      void nextTick(() => {
+        // 四格读数：排在装配序列里时由装配负责，晚于装配到的时候在这里依次入位。
+        revealBlocks(boardEl.value, '[data-cell]')
+        stageRanking(boardEl.value as HTMLElement)
+      })
+    })
+  },
+)
+
+/** 切榜：换上来的那一块内容带着一整批新行。 */
+function onRankingEnter(el: Element): void {
+  revealRanking(el)
+}
+
+/** 某个名次换了人：那一行亮一下，名次数自己落章。 */
+function flashRank(rank: number): void {
+  const row = boardEl.value?.querySelector<HTMLElement>(`li[data-rank="${rank}"]`)
+  if (!row) return
+  play(
+    row,
+    [
+      { backgroundColor: 'var(--accent-tint-solid)', offset: 0 },
+      { backgroundColor: 'var(--accent-tint-solid)', offset: 0.55 },
+    ],
+    { dur: '--motion-dur-line', durFallback: 520 },
+  )
+  stamp(row.querySelector('[data-rank-no]'))
+}
+
 /** 这个页面刻意不自动刷新（订单列表那种轮询不适合它）：
  *  排队情况和榜单一天也变不了几次，而它每次访问都要算两遍榜单，
  *  后台开着标签页一直轮询只是在白烧数据库。 */
 async function load(): Promise<void> {
   loading.value = true
   boardError.value = false
+  // 记下此刻榜上每个名次是谁：刷新回来之后拿它认出「哪个名次换了人」（见 flashRank）。
+  const rankBefore = new Map(current.value?.top.map((entry) => [entry.rank, entry.nickname]))
   try {
     board.value = await boardApi.load()
+    const takenOver = (current.value?.top ?? []).filter((entry) => {
+      const previous = rankBefore.get(entry.rank)
+      return previous !== undefined && previous !== entry.nickname
+    })
+    if (takenOver.length) {
+      void nextTick(() => takenOver.forEach((entry) => flashRank(entry.rank)))
+    }
   } catch (error) {
     notify.error(error instanceof ApiError ? error.message : '服务数据读取失败')
     boardError.value = true
@@ -117,7 +227,9 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
+  <!-- 不套自己的居中容器：栏宽由外壳给（.shell-column），页头、读数格与两块看板
+       的左右缘才和公告条、顶栏落在同一条线上。 -->
+  <div ref="boardEl">
     <PageHeader heading="md" title="服务数据" subtitle="排队情况 · 下单榜 · 我的进度">
       <template #actions>
         <NButton size="small" quaternary :loading="loading" @click="load()">
@@ -146,12 +258,14 @@ onMounted(load)
     </div>
 
     <template v-else-if="board">
-      <!-- 四格读数：统一走 StatCell（刻度轨小读数格）。「待我取件」hot+accent。 -->
-      <div class="motion-stagger mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        <StatCell label="待我取件" :value="mine?.ready ?? 0" accent hot />
-        <StatCell label="进行中" :value="mine?.active ?? 0" :ticking="tickActive" />
-        <StatCell label="我的单数" :value="mine?.total ?? 0" :ticking="tickTotal" />
-        <StatCell label="我的名次" :value="mineRankText" :ticking="tickRank" />
+      <!-- 四格读数：统一走 StatCell（刻度轨小读数格）。「待我取件」hot+accent。
+           入位：排在装配序列里时由装配负责，晚于装配到的时候由 revealBlocks 依次入位
+           （不挂 .motion-stagger，理由见 page-motion 的 revealBlocks）。 -->
+      <div class="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        <StatCell label="待我取件" :value="mine?.ready ?? 0" accent hot data-cell />
+        <StatCell label="进行中" :value="mine?.active ?? 0" :ticking="tickActive" data-cell />
+        <StatCell label="我的单数" :value="mine?.total ?? 0" :ticking="tickTotal" data-cell />
+        <StatCell label="我的名次" :value="mineRankText" :ticking="tickRank" data-cell />
       </div>
 
       <section class="panel panel-raised mb-3 p-3.5 sm:p-4">
@@ -169,7 +283,10 @@ onMounted(load)
             style="background-color: var(--muted)"
           >
             <div class="tech-label tech-label--cn text-xs" :style="{ color: row.color }">{{ row.status }}</div>
-            <div class="tnum font-heading text-lg leading-tight font-bold">{{ row.count }}</div>
+            <!-- 读数滚动（见 queueCounts）：拆不出「量」的值原样显示。 -->
+            <div class="tnum font-heading text-lg leading-tight font-bold">
+              {{ queueCounts.get(row.status)?.value ?? row.count }}
+            </div>
           </li>
         </ul>
       </section>
@@ -178,13 +295,15 @@ onMounted(load)
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="font-heading text-base font-bold">下单排行 · 前 10</h2>
           <!-- 分段切换用原生 button：这里只是换个本地 ref，套一层 NRadioGroup
-               反而要处理它的 string | number 值类型，得不偿失。 -->
+               反而要处理它的 string | number 值类型，得不偿失。
+               按下去压一下、松开咬合着弹回（与 Naive 按钮同一套手势，曲线取 clamp）；
+               减少动效下不压。 -->
           <div class="flex items-center gap-0.5 p-0.5" style="background-color: var(--muted)">
             <button
               v-for="item in boardTabs"
               :key="item.key"
               type="button"
-              class="px-2.5 py-1 text-xs font-semibold"
+              class="px-2.5 py-1 text-xs font-semibold transition-transform duration-[var(--motion-dur-lock)] ease-[var(--motion-ease-clamp)] active:scale-[0.96] motion-reduce:active:scale-100"
               :style="
                 tab === item.key
                   ? { backgroundColor: 'var(--card)', color: 'var(--foreground)' }
@@ -203,6 +322,7 @@ onMounted(load)
           enter-from-class="opacity-0 translate-y-1"
           leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
           leave-to-class="opacity-0"
+          @enter="onRankingEnter"
         >
           <div :key="tab">
         <ul v-if="topRows.length" class="mt-3 flex list-none flex-col gap-1 p-0">
@@ -210,15 +330,19 @@ onMounted(load)
             v-for="entry in topRows"
             :key="entry.rank"
             class="flex items-center gap-2.5 px-2.5 py-2"
+            :data-rank="entry.rank"
             :style="
               entry.is_me
                 ? { backgroundColor: 'var(--muted)', outline: '1px solid var(--accent-text)' }
                 : undefined
             "
           >
+            <!-- 前三名用古铜，其余名次用三级墨：名次是**要读的数**，四级墨压在纸底上
+                 不到 3:1，第四名以后就成了认不出的一团灰。 -->
             <span
               class="tnum font-heading w-5 shrink-0 text-center text-sm font-bold"
-              :style="{ color: entry.rank <= 3 ? 'var(--accent-text)' : 'var(--text-quaternary)' }"
+              data-rank-no
+              :style="{ color: entry.rank <= 3 ? 'var(--accent-text)' : 'var(--text-tertiary)' }"
             >
               {{ entry.rank }}
             </span>
@@ -248,7 +372,7 @@ onMounted(load)
         <div v-else class="grid place-items-center py-6">
           <div class="bracket-lg w-full max-w-sm px-5 py-6 text-center" style="--bracket-arm: 20px">
             <span class="readout">00 / NO RECORD</span>
-            <div class="mt-3 flex justify-center text-ink-4">
+            <div class="mt-3 flex justify-center text-ink-3">
               <Inbox :size="28" />
             </div>
             <p class="mt-3 text-sm font-semibold">榜单为空</p>

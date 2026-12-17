@@ -111,7 +111,9 @@ async function submitParams(): Promise<void> {
       <p class="mb-3 text-xs leading-5 text-ink-3">
         改完会重算预估价，并在时间线上留一条「修改参数」。没动的格保持原样。
       </p>
-      <div class="space-y-2.5">
+      <!-- 逐份过目：每一份按顺序入位（.motion-stagger）。弹窗挂在 body 上、不在装配序列里，
+           这一条只在弹窗打开时播一遍。 -->
+      <div class="motion-stagger space-y-2.5">
         <div
           v-for="(row, index) in paramsRows"
           :key="row.file_id"

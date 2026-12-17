@@ -1,0 +1,1 @@
+import{it as e,ot as t}from"./client-BEiZIFW6.js";import{sn as n}from"./motion-BBb5TEae.js";import{v as r}from"./event-C7kjqQ5b.js";var i=r?document?.fonts?.ready:void 0,a=!1;i===void 0?a=!0:i.then(()=>{a=!0});function o(n){if(a)return;let r=!1;t(()=>{a||i?.then(()=>{r||n()})}),e(()=>{r=!0})}var{c:s}=n(),c=`vueuc-style`;export{c as n,o as r,s as t};

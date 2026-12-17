@@ -35,7 +35,13 @@
    * 阈值判定以 audit:contrast 重跑为准）。 */
   --background: #f8f7f4;
   --foreground: #1b1917;
-  --card: #ffffffcc;
+  /* 内容面：**不透明**（2026-12 起，原先是 80% 的白）。
+   * 右下角那枚固定定位的幽灵字会从半透明的卡片、指标格、表单面板底下透上来，
+   * 压在要读准的数字上。幽灵字这个装置保留，但它只该从**空白处**透出来 ——
+   * 所以凡承载数据的面都是实底，这是「数据不住在纹理上」那条红线的一半；
+   * 另一半在构图：不透明的面必须有看得见的边界（线或色差），否则幽灵字会在
+   * 一条看不见的边上被齐齐切断，读成渲染坏了。 */
+  --card: #ffffff;
   --card-foreground: #1b1917;
   /* 主色指向原始层的 --endfield-amber（见下面的「原始层」一节）。
    * 改强调色只需要动 --endfield-amber 一处。 */
@@ -59,15 +65,28 @@
    *
    * #7C4A00 与 #F5A800 同属约 40° 的琥珀色相，往深里走是唯一的办法。
    * 实测：页面底 #f6f3ec 上 6.68:1、--muted(#eee9dd) 上 6.11:1、
-   * .panel 卡面（80% 白的 --card 叠在 #f6f3ec 上 ≈ #f9f7f1）7.29:1、
+   * .panel 卡面（不透明的白 --card）7.40:1、
    * accent-tint-soft(13% 琥珀叠页底) 上 6.15:1、--status-ready-bg(#fdf3d7) 上 6.69:1。
    * 小字（≥4.5）与大号字（≥3）都过 AA。 */
   --accent-text: #7c4a00;
-  --border: var(--hairline-sand);
-  /* 更淡一档的描边：只给「有它更好、没它也行」的装饰分隔用，
-   * 不要指望「subtle 比 border 更淡」承担信息层次。 */
-  --border-subtle: #1b191714;
-  --input: var(--hairline-sand);
+  /* ── 墨线阶梯 ──────────────────────────────────────────────
+   * 三档线全部从暖墨派生，不再用沙色（2026-12「把线和灰加硬」）：
+   * 沙色发丝线压在纸底上只有约 1.35:1，面板、表格、指标格、侧栏边缘几乎看不见，
+   * 层级只能靠留白硬撑。三档各管一类边界，不要互相顶替 ——
+   * 线的**粗细等级**现在是层级的来源之一（投影与圆角都被清掉了，剩下的只有它）：
+   *   --border-strong  「物」的框：输入框、次级按钮、数据格（.panel-raised）、表头下沿；
+   *   --border          「分隔」的线：区块外框、表格行线、侧栏边缘、点线引导；
+   *   --border-subtle   「有它更好」的发丝：面板内部的装饰性分隔，
+   *                     不要指望它承担信息层次。
+   * 非文本对比（WCAG 1.4.11）要 3:1：--border 取 58% 的墨，在纸底 / 白面 / --muted 上
+   * 都过线（实测值由 audit:contrast 每次重算）。带透明度是刻意的 ——
+   * 同一条线铺在纸面、白面、下沉面上自动各自合成，不必为每种底单给一支。
+   * ⚠️ 这三支会原样读进 Naive 的主题（theme/naive.ts），所以只能写十六进制：
+   * Naive 内部用 seemly 解析颜色，认 #rrggbbaa，不认 color-mix / rgb(r g b / a)。 */
+  --border: var(--line-hard);
+  --border-strong: var(--line-ink);
+  --border-subtle: var(--line-faint);
+  --input: var(--border-strong);
   --input-foreground: #1b1917;
 
   /* 墨色阶梯（暖墨 #1b1917 的透明度序列，合成后实测：
@@ -92,6 +111,13 @@
   --tech-cyan: var(--survey-teal);
   --deep-void: var(--sunken-sand);
   --technical-grey: var(--hairline-sand);
+
+  /* 墨线阶梯的三个原值（上面 --border* 三支指向这里）。
+     --hairline-sand 从此不再是「描边色」：它只留给确实要沙色的地方（纸边、色标），
+     语义层的描边一律走这一组。 */
+  --line-ink: #1b1917;
+  --line-hard: #1b191794;
+  --line-faint: #1b191733;
 
   /* 订单状态：待计费 / 待打印 / 打印中 / 可取件 / 已取件
    * 暖底版全套实测（文字压页面底 #f6f3ec）：
@@ -150,15 +176,41 @@
    * 取 --accent-text 的 34% 仍是「淡古铜描边」的观感，但看得见。 */
   --accent-tint: rgb(245 168 0 / 0.1);
   --accent-tint-soft: rgb(245 168 0 / 0.13);
+  /* 上面两支的**实底版**：给不透明的白面用（工单行的悬停、次级按钮的悬停、强调格）。
+   * 半透明的那两支一旦铺在实底面上，会把面自己的白一起替换掉 —— 面于是又变透明，
+   * 幽灵字从底下透回来。数值 = 同一比例的琥珀预先叠在白面上。
+   * 要读进 Naive 的也是这一对，所以写成十六进制而不是 color-mix。 */
+  --accent-tint-solid: #fef6e6;
+  --accent-tint-soft-solid: #fef4de;
   --accent-tint-border: color-mix(in srgb, var(--accent-text) 34%, transparent);
   --warn-tint: rgb(245 158 11 / 0.1);
   --warn-tint-border: rgb(245 158 11 / 0.4);
 
-  /* 浮层/输入框等需要**不透明**的表面。--card 是半透明的，浮层用它会透出底色。 */
+  /* 控件与浮层的表面：必须**不透明**，否则浮层底下的内容会透上来。
+   * 与 --card 同值但不合并 —— 内容面与控件面是两个语义：哪天要让输入框
+   * 从白面上分出来，改这一支是局部的，不会连带整页的面板。 */
   --surface-overlay: #ffffff;
   --surface-table-head: #faf7f0;
   --surface-input: #ffffff;
   --surface-tooltip: #1b1917;
+
+  /* ── 墨面（留黑）────────────────────────────────────────────
+   * 亮色界面里给**结构性位置**用的墨色块底：表头、页脚带、侧栏封条。
+   * 这不是暗色模式（界面锁定亮色），是「黑是框架、白是数据」里的那个黑。
+   * 「只给少数结构性位置」不是审美偏好：墨块一多，黑就不再是框架，
+   * 页面读成「到处是洞」。页面里最多再放一块（.ink-plate，给这一页唯一的主读数），
+   * 不要涂内容区。
+   *
+   * 墨上的文字必须跟着这一组走，**不要**在墨块里用 --text-* 或 --accent-text：
+   * 古铜压墨只有 2.37:1，三级墨更是直接消失。强调一律走 --primary
+   * （琥珀压墨 8.75:1，与主按钮同一个数）。 */
+  --surface-ink: var(--warm-ink);
+  --on-ink: var(--background);
+  /* 墨面上的读数。纸色 72% **预混成实色**而不是带透明度：墨块上会铺斜纹、
+   * 也会有悬停提亮，透明的字压上去会跟着变深变浅。 */
+  --on-ink-muted: #bab9b6;
+  /* 可点表头的悬停：墨面上提一档（纸色 8%），仍是不透明的墨。 */
+  --surface-ink-hover: #2d2b29;
 
   /* 公告纸张：跟随主题。
    * 正文颜色由管理员在后台选，纸面颜色由主题决定，两者会撞车 —— 亮黄写在白纸上、
@@ -354,10 +406,9 @@
   --motion-dur-blink: 1.1s;
 
   /* 「切页时整页的回响」这一族（刻度重排、水印漂移、斜切块顶一下、读数重读）的统一时长。
-     它必须**短于面板盖住屏幕的那一拍**（--motion-dur-route-gate-inline 320ms）——
-     过了那一帧整屏被盖住，动画再长也没人看见。这几个回响原来各写 200/420/520ms，
-     比滑动还长，等于每一场都有一截在幕布后面空跑。 */
-  --motion-dur-decor: 300ms;
+     它必须**短于闸板盖住屏幕的那一拍**（两档的 gate 里较短的那个）——
+     过了那一帧整屏被盖住，动画再长也没人看见。 */
+  --motion-dur-decor: 220ms;
 
   /* 认证回执条（大面积横条，跑满一屏宽）自己的节奏：
      · in    400ms —— 它横跨的就是整个视口，用交互反馈那档 240ms 等于 6000px/s，
@@ -382,59 +433,119 @@
   /* 子页档：布局内子页之间换场（StudentLayout 的 3 页 / StaffLayout 的 5 页）
    * 外壳档：登录 / 学生端 / 管理端之间的整壳切换。
    *
-   * 两档各自的总时长 = latch + gate + hold + part：
-   *   子页 0 + 320 + 160 + 320 = 800ms，外壳 0 + 360 + 180 + 360 = 900ms。
-   * 2026-09-18 起比上一版慢一倍以上（子页原来是 300ms 一场）。慢下来的原因不是"想要更
-   * 隆重"，而是屏幕正中现在有一行字要读：**中文字的停留时长由阅读决定，不由动画决定**。
- * 上一版把这段字塞在盖住的那一瞬间里、只给约 170ms，用户反馈"来不及看清"；这一版干脆
- * 让它独占整块全黑板面，长度按"四到六个汉字扫一眼"给足。 */
-  --motion-dur-route-enter: 320ms;
-  --motion-dur-route-leave: 320ms;
+   * 两档各自的总时长 = latch + gate + hold + part（滑出）。
+   * 换场是一场有演出的机械动作（业主 2026-12-16 的决定），不再按「高频导航不该有演出」压短：
+   * 屏幕正中有一行字要读，**中文字的停留时长由阅读决定，不由动画决定**。
+   * 但起手必须即时 —— 点下去当帧就要有东西动（见 base.css 的 nav-signal 与换场段的闭锁）。 */
+  --motion-dur-route-leave: 250ms;
+  /* 滑出：盖住之后，整块面板顺着原来的方向继续走，直到完全离屏所用的时长。
+   * 它同时是内容层入场过渡的时长（两处读同一组延迟与时长），所以面板的滑出与内容层的入场
+   * 在同一刻结束 —— 状态机靠这个用 @after-enter 收尾（见 base.css 的 .route-enter-active）。
+   * 开屏层的出场也读这一支：同一段滑出、同一条曲线，「开机」与「切页」才读作出自同一台机器。 */
+  --motion-dur-route-enter: 420ms;
 
-  --motion-dur-route-shell-leave: 360ms;
-  --motion-dur-route-shell-enter: 360ms;
+  --motion-dur-route-shell-leave: 320ms;
+  --motion-dur-route-shell-enter: 500ms;
 
-  /* 换场三拍：起手空拍 → 面板滑进来盖住 → 盖住之后的停留。
-   * 读数的进场在第二拍里就发生完了（见 base.css 的 veil-read-in），所以第三拍很短 ——
-   * 它买的是"读一行字的余量"与换手帧之后那口呼吸，不是读数的可见时长。
-   * 两档都必须满足「空拍 + 转进来 = 对应的 leave 时长」这个恒等式 ——
-   * 面板必须恰好在 @after-leave 那一刻完全盖住屏幕，早一帧露馅、晚一帧白遮。
-   *   外壳：0 + 360 = 360 = --motion-dur-route-shell-leave
-   *   子页：0 + 320 = 320 = --motion-dur-route-leave
-   * 改了其中一个忘了另一个，换手就会从面板的边缘透出来。
+  /* 换场三拍：闸板合上来盖住 → 盖住之后的停留 → 滑出。
    *
-   * **空拍归零是刻意的**：原来那 90/150ms 是留给「旧页先自己淡掉一点」的，
-   * 但旧页的离场曲线前 1/3 几乎不动，那段时间等于白等；而这是高频操作，
-   * 点下去就得有反应。 */
+   * 闭锁**在点下导航的那一刻起手**（见 composables/route-veil.ts 的 arm），不等路由提交 ——
+   * 懒加载的页面块要现取时，提交可能晚好几百毫秒，那段时间屏幕上不能是「什么都没发生」。
+   * 因此这里的关系是**不等式**而不是恒等式：闸板最晚在离场开始时起步，
+   * 所以「空拍 + 合上来 ≤ 对应的 leave 时长」时，它一定不晚于 @after-leave 盖严。
+   * 早盖住只是多遮一段（旧页的淡出被压在闸板下面，看不见也不碍事）；
+   * 晚盖住才会让换手从闸板的边缘透出来 —— 改其中一支时守住这条不等式。
+   *
+   * 停留买的是路由牌**装完之后**读一眼的时间：牌在合上来的那一段就开始逐字装配，
+   * 盖严时它多半已经成形，停留是「读完」而不是「等它出来」。
+   * 路由牌自己的退场（hud-out）必须在这段停留里走完，否则字会浮在正在让开的新页面上。
+   *
+   * 空拍归零：旧页的离场曲线前段几乎不动，留空拍等于白等。 */
   --motion-dur-route-latch: 0ms;
-  --motion-dur-route-gate: 360ms;
-  --motion-dur-route-hold: 180ms;
+  --motion-dur-route-gate: 280ms;
+  --motion-dur-route-hold: 320ms;
+  --motion-dur-route-hud-out: 150ms;
   --motion-dur-route-latch-inline: 0ms;
-  --motion-dur-route-gate-inline: 320ms;
-  /* 子页档的停留和外壳档同量级：屏幕正中的读数**两档都出**。
-     曾经这条是 0、读数只挂外壳档 —— 那个决定在 2026-09-18 被撤掉：
-     普通切屏现在自己报目标页，于是也不再另出那条横贯全屏的回执条了。
-     停留的长度只由**读数要读多久**决定：读数在出相位（面板扫进来那一段）就开始浮出，
-     盖死时它已经满亮了，所以停留只是"读一行字"的余量，而不是它的全部窗口。
-     它同时还管着另一件事：换手那一帧之后不能马上揭开，得留出一点呼吸。 */
-  --motion-dur-route-hold-inline: 160ms;
+  --motion-dur-route-gate-inline: 220ms;
+  --motion-dur-route-hold-inline: 260ms;
+  --motion-dur-route-hud-out-inline: 120ms;
 
   /* 减少动效下唯一保留的那一次明暗过渡（压暗一次、提亮一次，总时长是它的两倍）。
      跟换场一起收短：对前庭敏感的用户，一次全屏亮度大幅摇摆 1 秒以上，比"没有过渡"更难接受。 */
   --motion-dur-route-still: 320ms;
 
-  /* 换场几何 */
-  --motion-route-enter-x: 6px; /* 子页档内容横移（只作"接入"的暗示，不再是主体） */
-  --motion-route-leave-x: -4px;
-  /* 擦除面板前缘的斜切角。0 就是纯竖直擦除；4deg 让那条边斜过来，
-     整块面板单向穿过屏幕时才有"切过去"的观感而不是"翻页"。 */
+  /* ── 动效语言：机台与走纸 ─────────────────────────────────────────────
+   * 动效以艺术表达为先，是 2026-12-16 的业主决定（性能护栏与「不再加层」随之作废，
+   * 见 DESIGN_RULES 第 6、7 节）。下面这一组是整套语言的节拍，各件动效都从这里取值：
+   *
+   * 曲线 —— 每一支对应一种机械动作：
+   *   clamp  咬合 / 落位：到位后过冲一点再坐实（括角合拢、标题字落进字模、按钮回弹）；
+   *   seat   落座：起步不拖、结尾硬停，像一件东西被放到了台面上（弹窗、抽屉）；
+   *   feed   走纸：前段匀速推进、尾段吃掉惯性（闸板、面板的行程）；
+   *   reveal 揭页：只给换场里新页的那一次淡入（见下面它自己的说明）。
+   * 时长 —— 按动作大小分档：
+   *   lock     按下与回弹（一帧多一点，手指离开前就已完成）；
+   *   clamp    一件小东西走完咬合；
+   *   sheen    悬停时掠过按钮的那道反光；
+   *   assembly 新页装配的总窗口（从换场进入停留的那一刻算起；RouteTransition 到点摘下装配类，
+   *            它在运行时读这支令牌，页面自己的装配动画必须落在这个窗口之内）。
+   * 步进 —— 一组东西依次落位时相邻两件的间隔。读数类小、整块类大：
+   *   密的（行、字）用 step，疏的（面板、卡片）用 step-assembly，再疏也不超过十来件。
+   * 环境 —— 「这台机器一直开着」的那几件慢循环。周期都在十秒以上，
+   *   离三次每秒的闪阈差着两个数量级，它们是环境，不是事件。 */
+  --motion-ease-clamp: cubic-bezier(0.24, 1.2, 0.32, 1);
+  --motion-ease-seat: cubic-bezier(0.2, 0.9, 0.2, 1);
+  --motion-ease-feed: cubic-bezier(0.65, 0, 0.2, 1);
+  /* 揭页：面板滑出去时，尾边从屏外扫到屏幕中线只占滑出时长的一成左右。新页的淡入若也走
+     ease-out，那一刻它才到四成多 —— 尾边后面露出来的是一张半透明的新页，要等面板走远了才坐实，
+     读作「页面在淡入」而不是「板被抽走、纸原来就在下面」。这一支在头一成时间里就走到九成多、
+     两成处走完，之后一直停在一：新页在尾边后面是**实的**，看得见的只剩装配。
+     过渡的名义时长与延迟不变（只是曲线不同），所以状态机照旧按「停留 + 滑出」收尾。
+     linear() 需要较新的浏览器；base.css 里不认识它的浏览器仍走 ease-out。 */
+  --motion-ease-reveal: linear(0, 0.95 8%, 1 20%);
+
+  --motion-dur-lock: 140ms;
+  --motion-dur-clamp: 320ms;
+  --motion-dur-sheen: 520ms;
+  --motion-dur-assembly: 1250ms;
+
+  --motion-step: 34ms;
+  --motion-step-assembly: 46ms;
+
+  --motion-dur-sweep: 11s;
+  --motion-dur-sighting: 80s;
+  --motion-dur-terrain: 38s;
+  --motion-dur-draw: 2200ms;
+  /* 装配与交互里几种动作各自的时长，以及两种慢循环的周期。装配内部的先后
+     不另设令牌：全部是 --motion-step-assembly 的整数或半数倍，改步进整段节拍一起变。 */
+  --motion-dur-rack: 440ms;
+  --motion-dur-rise: 420ms;
+  --motion-dur-line: 520ms;
+  --motion-dur-strike: 40ms;
+  --motion-step-path: 90ms;
+  --motion-dur-march: 1.4s;
+  --motion-dur-patrol: 1.6s;
+
+  /* 换场几何。两支横移都是**顺着行进方向**的幅度，符号由 --veil-dir 乘出来：
+     旧页被闸板推着走一点、新页再顺着同一个方向坐进位 —— 一进一出都顺着纸走。 */
+  --motion-route-enter-x: 10px;
+  --motion-route-leave-x: 8px;
+  /* 闸板前缘的斜切角。0 就是纯竖直的边；4deg 让那条边斜过来，
+     一排闸板合上来读作「一块斜切的板压过来」而不是「卷帘放下来」。
+     殿后的黄层与滑出时的尾边取同一个角、同一个变换原点，所以两条边始终平行。 */
   --motion-route-wipe-skew: 4deg;
-  /* 黄层比黑层多走的距离（按面板自身宽度算）。整个行程都多走这么多，于是两个相位里
-     都能从黑层的边下露出一条黄边：出相位它领先（黑层的边还没扫到，它先铺过去了）、
-     入相位它殿后（黑层让开一条，它还在下面）—— 与回执条"黄带先进后出"是同一条规矩。
-     上限由面板的余量定：面板静止在 −9%、宽 118%，所以这个值换算到视口宽度之后
-     必须小于 9%（换算系数 1.18），否则"正好盖住"那一帧黄层的左边会先露出来。 */
+  /* 黄层与黑层之间的距离（按面板自身宽度算）。两个地方在读，用法不同：
+     · 开屏层的出场：黄层的行程比黑层短这么多 —— 起步时两块重合，黑层让开的每一寸里
+       黄边逐渐变宽，最后殿后这么宽（与回执条"黄带先进后出"是同一条规矩）；
+     · 换场的滑出：黄层与闸板的行程**完全相同**，只是整体落后这么多 —— 从第一帧起
+       黄边就是这个宽度，不随行程变宽变窄（理由见 base.css 的 .route-veil__under）。
+     面板比屏幕宽（两侧各留了斜切的余量），所以屏上看到的黄边宽度是它乘以面板宽与屏宽之比。 */
   --motion-route-wipe-lead: 3%;
+  /* 闸板的片数。它只决定每片多高（base.css 的 .route-veil__blade 按它均分整屏高度），
+     不再参与任何时长：闭锁与滑出都是所有片共用同一段位移、同一条曲线。
+     与 RouteVeil.vue 模板里那一组闸板、route-veil.ts 的 VEIL_BLADES 必须是同一个数 ——
+     少渲染一片，屏幕底部就有一条盖不住的缝，换手那一帧会从那里露出旧页。 */
+  --motion-route-blades: 10;
 }
 
 /* ============ 外壳几何 ============
@@ -444,6 +555,14 @@
  * 各写一个数的话，改栏高时水印会被栏的上沿切开，露出半截大字，像渲染坏了。 */
 :root {
   --chrome-tabbar-h: 60px;
+  /* 外壳内容栏的标准宽度与栏内的阅读度量。**栏宽只能有一个来源：外壳。**
+   * 两个布局各在自己的根元素上改写 --shell-column（学生端窄、管理端宽），
+   * 页面不得再给自己的内容套居中的窄容器 —— 那正是「换个导航、左缘横跳
+   * 一百多像素」的成因：每一页都居中在自己的 max-w 里，窄的那一页就往中间跑。
+   * 确实要收窄的表单与说明用 .measure（左对齐地收窄，见 base.css），
+   * 页头与页级动作永远满栏。 */
+  --shell-column: 68rem;
+  --measure: 48rem;
 }
 
 /* ============ 换场覆盖层的两个档位 ============
@@ -472,6 +591,7 @@
   --veil-hold: var(--motion-dur-route-hold-inline);
   --veil-part: var(--motion-dur-route-enter);
   --veil-leave: var(--motion-dur-route-leave);
+  --veil-hud-out: var(--motion-dur-route-hud-out-inline);
 }
 
 [data-profile='shell'] {
@@ -480,6 +600,7 @@
   --veil-hold: var(--motion-dur-route-hold);
   --veil-part: var(--motion-dur-route-shell-enter);
   --veil-leave: var(--motion-dur-route-shell-leave);
+  --veil-hud-out: var(--motion-dur-route-hud-out);
 }
 
 /* ============ 映射到 Tailwind 工具类 ============ */
@@ -498,6 +619,12 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  /* 墨面与墨上的字（留黑）。页面里那「最多一块」的墨块直接挂 .ink-plate 即可，
+     这三支是给墨块**内部**零星的字与线用的（text-on-ink / border-on-ink-muted）。 */
+  --color-surface-ink: var(--surface-ink);
+  --color-on-ink: var(--on-ink);
+  --color-on-ink-muted: var(--on-ink-muted);
   --color-input: var(--input);
   --color-input-foreground: var(--input-foreground);
 

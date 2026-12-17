@@ -24,9 +24,15 @@ import { useAnnouncementStore } from '@/stores/announcement'
 import { needsInkFallback } from '@/theme/color'
 import { readPaperTokens } from '@/theme/paper'
 import { shortTime } from '@/utils/format'
+import { ackLine } from '@/composables/page-motion'
 
 const message = useMessage()
 const announcementStore = useAnnouncementStore()
+
+/** 编辑区与取件信息那两块面板：保存成功后让面板上缘走一遍合闸线（ackLine，
+ *  见 composables/page-motion）。 */
+const publishPanel = ref<HTMLElement | null>(null)
+const pickupPanel = ref<HTMLElement | null>(null)
 
 const list = ref<Announcement[]>([])
 const loading = ref(true)
@@ -108,6 +114,7 @@ async function submit(): Promise<void> {
     resetForm()
     await load(true)
     await announcementStore.load()
+    ackLine(publishPanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '保存未生效')
   } finally {
@@ -191,6 +198,7 @@ async function savePickup(): Promise<void> {
     })
     message.success('取件信息已保存 · 学生端可取件卡片与取件邮件同步生效')
     await loadPickup()
+    ackLine(pickupPanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '保存未生效')
   } finally {
@@ -205,7 +213,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1400px]">
+  <div>
     <PageHeader title="公告管理" subtitle="单条生效 · 发布新公告将停用旧公告">
       <template #actions>
         <NButton size="small" quaternary :loading="loading" @click="load()">
@@ -217,7 +225,7 @@ onMounted(() => {
 
     <div class="grid gap-4 lg:grid-cols-[minmax(320px,420px)_1fr]">
       <!-- 编辑区跨两行：取件信息与历史列表依次落在右栏，避免第三个自动放置项跑到左下。 -->
-      <section class="panel h-fit p-4 lg:row-span-2">
+      <section ref="publishPanel" class="panel h-fit p-4 lg:row-span-2">
         <h3 class="mb-3 flex items-center gap-2 font-heading text-base font-bold">
           <component :is="editingId === null ? Plus : Pencil" :size="15" style="color: var(--accent-text)" />
           {{ editingId === null ? '发布新公告' : `编辑公告 #${editingId}` }}
@@ -273,11 +281,13 @@ onMounted(() => {
         </div>
 
         <div class="flex items-center gap-2">
+          <!-- 这一屏唯一的主按钮：页面叫「公告管理」，主推进动作就是发布。 -->
           <NButton
             type="primary"
             class="!font-bold"
             :loading="saving"
             :disabled="!canSubmit"
+            :title="!form.content.trim() ? '先写公告内容' : undefined"
             @click="submit"
           >
             <template #icon><Megaphone :size="15" /></template>
@@ -292,7 +302,7 @@ onMounted(() => {
 
       <!-- 站点取件信息：和公告同一页，因为两者回答的是同一个学生问题
            「去哪取、几点能取」。公告是临时的，这两格是常设的。 -->
-      <section class="panel h-fit p-4">
+      <section ref="pickupPanel" class="panel h-fit p-4 measure">
         <h3 class="mb-3 flex items-center gap-2 font-heading text-base font-bold">
           <MapPin :size="15" style="color: var(--accent-text)" />
           取件信息
@@ -319,25 +329,34 @@ onMounted(() => {
         </NFormItem>
 
         <div class="mt-3 flex items-center gap-2">
+          <!-- 默认按钮而不是第二颗主按钮：同一屏只留一颗黄的，已经给了「发布公告」。 -->
           <NButton
-            type="primary"
-            class="!font-bold"
             size="small"
             :loading="pickupSaving"
             :disabled="!pickupLoaded"
+            :title="!pickupLoaded ? '取件信息还没读到' : undefined"
             @click="savePickup"
           >
             保存取件信息
           </NButton>
         </div>
-        <p class="mt-3 text-xs text-ink-3">
-          学生端的可取件卡片与取件邮件都会显示这两项 · 留空则不显示。
-        </p>
+        <!-- 说明句拆成「键 ···· 值」：两句都是「什么情况下显示在哪」，本来就是规格。 -->
+        <div class="mt-3 flex flex-col gap-2">
+          <div class="field field--cn">
+            <span class="field__k">这两项显示在</span>
+            <span class="field__lead" />
+            <span class="field__v">学生端的可取件卡片与取件邮件</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">留空</span>
+            <span class="field__lead" />
+            <span class="field__v">不显示</span>
+          </div>
+        </div>
       </section>
 
-      <!-- 历史列表 -->
-      <!-- 分栏线：两块并排时只靠间隙分不出"这是一栏还是两块"，有了这条 1px 线，它们读成一份双栏的文件。 -->
-      <section class="lg:border-l lg:border-[var(--border)] lg:pl-4">
+      <!-- 历史列表。这一块不是 .panel，装配序列认不出来：挂上 data-asm，让它跟着左边两块一起入位。 -->
+      <section data-asm>
         <h3 class="mb-3 font-heading text-base font-bold">
           历史公告
           <span class="tech-label ml-2 text-ink-3 tech-label--cn text-xs">最近 50 条</span>
@@ -365,11 +384,15 @@ onMounted(() => {
           leave-to-class="opacity-0"
           move-class="transition duration-[var(--motion-dur-base)] ease-out"
         >
+          <!-- 生效中的那一张换成古铜框。写成行内样式而不是 border-* 工具类：
+               .panel 的边框声明在 base.css 的 @layer utilities 里、排在 Tailwind 生成的
+               工具类之后，同一层同特异度它永远赢 —— border-* 工具类挂上去不起作用
+               （原先挂的那句淡琥珀描边因此一直没生效）。 -->
           <li
             v-for="item in list"
             :key="item.id"
             class="panel p-3.5"
-            :class="item.is_active === 1 && 'border-[var(--accent-tint-border)]'"
+            :style="item.is_active === 1 ? { borderColor: 'var(--accent-text)' } : undefined"
           >
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0 flex-1">

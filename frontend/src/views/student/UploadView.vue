@@ -24,7 +24,7 @@
  *  小文件走单请求直传；大文件切 8MB 分片。原因见 utils/chunkedUpload.ts 顶部的注释。
  *  预设那条路根本没有文件，报价走预设自己的纸与价。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Box,
   CircleCheck,
@@ -63,7 +63,14 @@ import {
 import { useRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
 import { showReceipt } from '@/composables/transition-receipt'
-import { useBreakerTrip, useTypewriter, useValueTick } from '@/composables/motion'
+import { pulseDecor, useBreakerTrip, useTypewriter, useValueTick } from '@/composables/motion'
+import {
+  announceFreshOrder,
+  clampIn,
+  motionMs,
+  play,
+  tripBand,
+} from '@/composables/page-motion'
 import { chunkApi, orderApi, printOptionsApi, authApi } from '@/api/endpoints'
 import type {
   ChunkSession,
@@ -86,6 +93,13 @@ const message = useMessage()
 const { tripped: submitTripped, trip: tripSubmit } = useBreakerTrip()
 /** 下单表单本体：跳闸的边框闪要打在它身上。 */
 const submitPanel = ref<HTMLElement | null>(null)
+/** 页面根节点：文件块、拖拽区都从它上面按标记找（WAAPI 要拿的是真实元素）。 */
+const rootEl = ref<HTMLElement | null>(null)
+/** 「提交订单」那一颗：下单成功的那一拍在它身上落一下章。 */
+const submitBtn = ref<InstanceType<typeof NButton> | null>(null)
+/** 这一页还在不在。下单成功之后换页之前留了一拍（见 announceOrders）；
+ *  这一拍里用户要是自己先去了别处，就不该再把人拽回订单页。 */
+let alive = true
 
 /** 与后端 config.ALLOWED_EXTENSIONS 对齐；只用于提前拦掉白名单外的文件，省一次大文件上传。
  *  真正的把关在服务端（上传接口会再校验一次）。 */
@@ -179,6 +193,11 @@ const batchMax = ref(1)
 const uploading = computed(() => rows.value.some((item) => item.status === 'uploading'))
 const readyRows = computed(() => rows.value.filter((item) => item.status === 'ready' && item.token))
 
+/** 每一份都传完了（而且至少选了一份）：分段头上「第一段齐了」的口径。 */
+const filesDone = computed(
+  () => rows.value.length > 0 && readyRows.value.length === rows.value.length,
+)
+
 const quote = ref<EstimateResponse | null>(null)
 const quoting = ref(false)
 /** 防抖用的定时器：份数是输入框，连着按上下箭头会一秒打出七八次请求。 */
@@ -271,6 +290,21 @@ const blockReason = computed<string | null>(() => {
   return null
 })
 
+/** 三段各自的进度，交给分段头在变化的那一拍演一下（见 StageHead 的 state）。
+ *  口径只有两条，都取自页面上已经成立的事实，不另立一套判断：
+ *  · 第一段齐了 = 选定了预设，或每一份文件都传完了；
+ *  · 第三段轮到了 = 提交按钮按得动（blockReason 为空；提交中的那一下不算）。
+ *  第二段夹在两者之间：第一段齐了它才开场，按钮按得动它就算齐。 */
+const stageState = computed(() => {
+  const firstDone = usingPreset.value ? presetId.value !== null : filesDone.value
+  const submittable = blockReason.value === null && !submitting.value
+  return {
+    first: firstDone ? ('done' as const) : ('active' as const),
+    second: !firstDone ? undefined : submittable ? ('done' as const) : ('active' as const),
+    third: submittable ? ('active' as const) : undefined,
+  }
+})
+
 async function loadOptions(): Promise<void> {
   optionsLoading.value = true
   optionsError.value = ''
@@ -310,6 +344,7 @@ async function cancelSession(uploadId: string): Promise<void> {
 /** 组件卸载时：把还在进行的分片会话都取消、把已经拿到手的 token 都丢掉，
  *  避免残留占用额度。 */
 onBeforeUnmount(() => {
+  alive = false
   for (const row of rows.value) {
     if (row.uploadId) void chunkApi.cancel(row.uploadId).catch(() => {})
     // 这一页已经离开，不会有人再为这些 token 建单了：不丢弃的话，服务端那几份
@@ -677,6 +712,22 @@ function onFileChange(options: {
     duplex: formDefaults.value.duplex ?? 'single',
   })
   void prepareRows([id])
+  dropPunch()
+}
+
+/** 落件：拖拽区往里沉一沉，再咬合着弹回来 —— 「放进去了」的那一下应答
+ *  （按下与回弹是同一套手势，曲线取 clamp）。减少动效下不播，文件块自己会入位。 */
+function dropPunch(): void {
+  const dragger = rootEl.value?.querySelector<HTMLElement>('.n-upload-dragger')
+  if (!dragger) return
+  play(
+    dragger,
+    [
+      { transform: 'translate3d(0, 2px, 0) scale(0.985)' },
+      { transform: 'none' },
+    ],
+    { dur: '--motion-dur-clamp', durFallback: 320, ease: '--motion-ease-clamp' },
+  )
 }
 
 /** 从这一批里拿掉一份：内存、NUpload 的列表、以及**服务端那份没下单的预上传文件**
@@ -696,6 +747,52 @@ function removeRow(key: string): void {
   clearQuote()
   scheduleQuote()
 }
+
+/* ---------- 文件块的落座与跳闸（走纸）----------
+ *  每一份文件是一块白面：传完的那一拍它「落座」—— 从略高处坐下来、结尾硬停（--motion-ease-seat），
+ *  四周闪一圈古铜 —— 「这份进去了」；传失败的那一拍盖上跳闸带（与整块表单提交失败时是同一条
+ *  hazard 斜纹，只是盖在这一行上）。行内的「共 N 页」「上传中」文字本来就在说明状态，
+ *  这两下只是把「是这一份」指出来。都走 WAAPI（composables/page-motion），减少动效下不播。
+ *
+ *  逐份比对而不是整体 watch：上传是串行的，同一时刻只有一份在变状态。 */
+const rowStatus = new Map<string, FileRow['status']>()
+
+function rowEl(key: string): HTMLElement | null {
+  return rootEl.value?.querySelector<HTMLElement>(`[data-row="${key}"]`) ?? null
+}
+
+watch(
+  () => rows.value.map((row) => row.status),
+  () => {
+    rows.value.forEach((row) => {
+      const previous = rowStatus.get(row.key)
+      rowStatus.set(row.key, row.status)
+      if (previous === undefined || previous === row.status) return
+      // 等 DOM 换成新状态（进度条换成页数）再演，落座的坐的是「传完之后」的那一块。
+      void nextTick(() => {
+        const el = rowEl(row.key)
+        if (!el) return
+        if (row.status === 'ready') {
+          play(
+            el,
+            [
+              { transform: 'translate3d(0, -3px, 0)', boxShadow: 'inset 0 0 0 2px var(--accent-text)' },
+              { transform: 'none', boxShadow: 'inset 0 0 0 2px var(--accent-text)', offset: 0.45 },
+            ],
+            {
+              dur: '--motion-dur-line',
+              durFallback: 520,
+              ease: '--motion-ease-seat',
+              fill: 'none',
+            },
+          )
+        } else if (row.status === 'failed') {
+          tripBand(el)
+        }
+      })
+    })
+  },
+)
 
 /** 把某一行的打印参数套到这一批的所有文件上。
  *  一次选 5 份、参数都一样时，这是学生唯一需要按的那一下。 */
@@ -769,9 +866,19 @@ function announceOrders(orders: ReceiptOrder[]): void {
     detail,
     target: (router.resolve('/my-orders').meta.title as string | undefined) ?? '我的订单',
   })
+  // 把刚下的单号交给「我的订单」：那一页据此认出哪一行是刚从机器里出来的，
+  // 在它入位之后整行扫一遍、把单号逐位读出来（见 composables/page-motion.ts 文件末尾）。
+  announceFreshOrder(first.code)
+  // 下单成功的一拍，先在本页演完再换页：按钮上落一下章、页面上的装饰回响一次
+  // （「有货进来了」，与轮询拿到新数据是同一个动作）。不留这一拍的话，换场的闸板
+  // 当帧就合上来，这些全被盖在底下 —— 学生看到的只是「页面换了」，不是「单下成了」。
+  clampIn(submitBtn.value?.$el)
+  pulseDecor()
   // **不 await**：路由守卫要是抛出来，会被下面那个 catch 逮成"提交失败，请稍后重试" ——
   // 单已经下成了，报一个假的失败比什么都不报更糟。
-  void router.push('/my-orders')
+  window.setTimeout(() => {
+    if (alive) void router.push('/my-orders')
+  }, motionMs('--motion-dur-slow', 240))
 }
 
 /** 去 3D 打印广告页。同上不 await：导航失败不该被当成提交失败。 */
@@ -888,12 +995,17 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
+  <!-- 不套自己的居中容器：栏宽由外壳给（.shell-column），页头左缘才和公告条、顶栏
+       落在同一条线上。表单与回执这一类内容再用 .measure 左对齐地收窄，
+       右边空出来的一栏留给幽灵字。 -->
+  <div ref="rootEl">
     <!-- 成功回执：单号是页面上最该被看到的信息。
          动效是「进纸」：一张纸被送进机器 —— 顶边先进（translateY 32px → 0），
          落定之后单号外面那副括角才咬合。整套只在这块卡上跑一次，一单只出现一次。
          起点不用 scale(0)：现实里没有东西从虚无里冒出来，0.97 是允许的下限。
-         reduced-motion 下进纸与咬合都撤掉，只留一次淡入（见 base.css 的降级块）。 -->
+         reduced-motion 下进纸与咬合都撤掉，只留一次淡入（见 base.css 的降级块）。
+         面用 .panel--accent（淡琥珀实底 + 整圈古铜框）：它是这一页唯一一块「刚出来的东西」，
+         原先那圈淡琥珀描边压在白面上几乎看不见，回执读成一块没有边界的白。 -->
     <Transition
       enter-active-class="paper-in"
       enter-from-class="paper-in-from"
@@ -902,7 +1014,7 @@ onMounted(async () => {
     >
       <section
         v-if="receipt"
-        class="panel mb-4 border-[var(--accent-tint-border)] p-4 sm:p-5"
+        class="panel panel--accent measure mb-4 p-4 sm:p-5"
         role="status"
         aria-live="polite"
       >
@@ -956,18 +1068,27 @@ onMounted(async () => {
                    给它长臂角标框 + 底下一整条刻度尺 —— 像一张被框起来的凭证。
                    下单成功后这一页会立刻跳去我的订单（回执跨换场留着），所以这块面板平时
                    只是"跳转失败时还在原地"的兜底；单号另外写进了那条回执的补充行。
-                   多张订单时这里放最大号的那个「第一个单号」，其余在上面逐行列出。 -->
-              <div class="bracket-lg px-4 py-3" style="--bracket-arm: 26px">
-                <div class="tech-label mb-1.5 text-ink-3 tech-label--cn text-xs">
-                  单号{{ receipt.length > 1 ? ' · 共 ' + receipt.length + ' 张单' : '' }}
+                   多张订单时这里放最大号的那个「第一个单号」，其余在上面逐行列出。
+
+                   单号坐在一块墨面上（.ink-plate）：它是这一页唯一的主读数，而凭证
+                   正好是该被框架框住的那一个数。墨上的字只能走 on-ink 与琥珀 ——
+                   古铜压墨只有约 2.4:1，所以这里不能沿用外面那套 text-accent-text。
+                   括角留在墨块**外面**：它的颜色写死在 base.css 里（古铜），压进墨面
+                   就看不见了；隔一层内边距，它仍落在淡琥珀面上，「进纸后咬合」那段
+                   动画照旧挂在它身上。 -->
+              <div class="bracket-lg p-1.5" style="--bracket-arm: 26px">
+                <div class="ink-plate px-4 py-3">
+                  <div class="tech-label mb-1.5 tech-label--cn text-xs text-on-ink-muted">
+                    单号{{ receipt.length > 1 ? ' · 共 ' + receipt.length + ' 张单' : '' }}
+                  </div>
+                  <div
+                    class="tnum font-heading text-[34px] leading-none font-bold tracking-[0.12em]"
+                    style="color: var(--primary)"
+                  >
+                    {{ pickupCodeLabel(receipt[0].code) }}
+                  </div>
+                  <span class="ticks mt-2.5 block w-full" aria-hidden="true" />
                 </div>
-                <div
-                  class="tnum font-heading text-[34px] leading-none font-bold tracking-[0.12em]"
-                  style="color: var(--accent-text)"
-                >
-                  {{ pickupCodeLabel(receipt[0].code) }}
-                </div>
-                <span class="ticks mt-2.5 block w-full" aria-hidden="true" />
               </div>
               <NButton size="small" quaternary @click="receipt = null">再下一单</NButton>
             </div>
@@ -997,6 +1118,7 @@ onMounted(async () => {
          容器常驻，最后一条被终止时也有离场过渡。 -->
     <TransitionGroup
       tag="div"
+      class="measure"
       enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
       enter-from-class="opacity-0 translate-x-1"
       leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
@@ -1011,7 +1133,7 @@ onMounted(async () => {
     >
       <span
         class="mt-0.5 grid size-7 shrink-0 place-items-center"
-        style="background-color: var(--accent-tint); color: var(--secondary)"
+        style="background-color: var(--accent-tint-solid); color: var(--secondary)"
         aria-hidden="true"
       >
         <History :size="15" />
@@ -1050,29 +1172,39 @@ onMounted(async () => {
     />
 
     <!-- 下单表单。跳闸反馈挂在**这一块**上：失败的是"提交这一单"这件事，
-         不是页面上别的地方（见 base.css 的 .trip）。 -->
+         不是页面上别的地方（见 base.css 的 .trip）。
+         这一块没有自己的面，所以不留横向内边距 —— 留了的话，分节头会比页头
+         右移一截而看不出原因。顶上那一小段是给跳闸带留的：它贴着这一块的顶边合闸，
+         紧贴分节头会压到字。宽度收到 .measure，右边空出的一栏留给幽灵字。 -->
     <div
       ref="submitPanel"
-      class="relative p-4 sm:p-5"
+      class="measure relative pt-2"
       :class="submitTripped && 'trip trip--on'"
     >
 
       <!-- ① 选择文件 -->
-      <StageHead code="01" title="选择文件" step="STEP 1/3" class="mb-3" />
+      <StageHead code="01" title="选择文件" step="STEP 1/3" class="mb-3" :state="stageState.first" />
 
-      <!-- 下单方式。两个按钮而不是下拉框：这是两条完全不同的流程（一个有文件、
+      <!-- 下单方式。两个单选段而不是下拉框：这是两条完全不同的流程（一个有文件、
            一个没有），下拉框会让人以为「选了预设之后还能再补个文件」。
            右边的「3D 打印」不是这一组的一员：它不是下单方式，是去广告页的入口，
            所以走 router.push 而不塞进 NRadioGroup —— 塞进去 mode 就多出一个
-           不是下单方式的值，usingPreset 和预设校验全得跟着改。 -->
-      <div class="mb-4 flex flex-wrap items-center gap-2">
-        <NRadioGroup v-model:value="mode" :disabled="submitting" class="flex flex-wrap gap-2">
+           不是下单方式的值，usingPreset 和预设校验全得跟着改。
+
+           但在眼睛里它们是一组：单选组自己就是一条相邻的分段（Naive 在段与段之间
+           画 1px 分隔），「3D 打印」在 sm 以上紧贴组尾，负 1px 正好压掉组尾那条边，
+           接缝处仍然只有一条线；字重与左右内边距也跟着单选段走，不然第三段比
+           另外两段更重，读成「这一段更特殊」。更窄的屏上三段放不进一行，
+           这时拆成两行并留出间隙 —— 负边距只在并排时才成立，换行后会把第三段
+           顶出左缘 1px。 -->
+      <div class="mb-4 flex flex-wrap items-center gap-2 sm:gap-0">
+        <NRadioGroup v-model:value="mode" :disabled="submitting">
           <NRadioButton value="file">上传文件</NRadioButton>
           <NRadioButton value="preset" :disabled="!presets.length && !optionsLoading">
             使用预设打印服务
           </NRadioButton>
         </NRadioGroup>
-        <NButton secondary @click="go3d">
+        <NButton class="!px-3.5 !font-normal sm:-ml-px" @click="go3d">
           <template #icon><Box :size="15" /></template>
           3D 打印
           <span class="tech-label ml-1 text-xs" style="color: var(--accent-text)">NEW</span>
@@ -1182,17 +1314,32 @@ onMounted(async () => {
         :max="batchMax"
         :accept="ACCEPT"
         :show-file-list="false"
-        class="block"
+        class="block [&.n-upload--drag-over_.drop-frame]:scale-100 [&.n-upload--drag-over_.drop-frame]:opacity-100 [&.n-upload--drag-over>.n-upload-dragger]:!bg-[var(--accent-tint-soft-solid)] [&.n-upload--drag-over_.drop-chip]:translate-y-0.5"
         :disabled="submitting"
         @change="onFileChange"
       >
-        <NUploadDragger>
+        <!-- 拖入咬合：文件拖到这一格上方时，Naive 给根节点挂 n-upload--drag-over（它自己的拖拽状态，
+             这里不另听一套事件）。那一拍四枚角从角外收拢过来、取景框亮起，图标往下一沉 ——
+             取景框先框住，东西再落进来。松手离开时原路退回去（走的是 transition，不是一次性动画）。
+             减少动效下：不收拢，直接到位。 -->
+        <NUploadDragger class="relative">
+          <span
+            class="drop-frame pointer-events-none absolute inset-0 scale-125 opacity-0 transition-[opacity,scale] duration-[var(--motion-dur-clamp)] ease-[var(--motion-ease-clamp)] motion-reduce:scale-100 motion-reduce:transition-none"
+            aria-hidden="true"
+          >
+            <span class="absolute top-0 left-0 size-3.5 border-t-2 border-l-2 border-[var(--accent-text)]" />
+            <span class="absolute top-0 right-0 size-3.5 border-t-2 border-r-2 border-[var(--accent-text)]" />
+            <span class="absolute bottom-0 left-0 size-3.5 border-b-2 border-l-2 border-[var(--accent-text)]" />
+            <span class="absolute bottom-0 right-0 size-3.5 border-b-2 border-r-2 border-[var(--accent-text)]" />
+          </span>
           <div class="flex flex-col items-center gap-2 py-5">
+            <!-- 图标底压在拖拽区的白面上：填充取淡琥珀的**实底版**（半透明的那支会把
+                 面自己的白一起换掉），描边取古铜 —— 淡琥珀描边压在白面上看不见。 -->
             <span
-              class="grid size-11 place-items-center border"
+              class="drop-chip grid size-11 place-items-center border transition-transform duration-[var(--motion-dur-clamp)] ease-[var(--motion-ease-clamp)] motion-reduce:[&.n-upload--drag-over_.drop-chip]:translate-y-0"
               style="
-                background-color: var(--accent-tint);
-                border-color: var(--accent-tint-border);
+                background-color: var(--accent-tint-solid);
+                border-color: var(--accent-text);
                 color: var(--accent-text);
               "
               aria-hidden="true"
@@ -1200,8 +1347,10 @@ onMounted(async () => {
               <Upload :size="20" />
             </span>
             <p class="text-base font-semibold">点击选择文件 · 或将文件拖入此处</p>
-            <p class="tech-label text-ink-3 text-2xs">
-              PDF · JPG · PNG · DOC · DOCX · 一次最多 {{ batchMax }} 份
+            <!-- 纯拉丁那半句取 12px（纯拉丁的下限）；「一次最多 N 份」是中文，
+                 中文小标签的下限是 13px，所以拆成一个 13px 的中文段，不吃外层的字距。 -->
+            <p class="tech-label text-2xs text-ink-3">
+              PDF · JPG · PNG · DOC · DOCX ·<span class="tech-label--cn text-xs"> 一次最多 {{ batchMax }} 份</span>
             </p>
           </div>
         </NUploadDragger>
@@ -1215,17 +1364,21 @@ onMounted(async () => {
         v-if="!usingPreset"
         tag="div"
         class="mt-3 space-y-2"
-        enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
-        enter-from-class="opacity-0 translate-x-1"
+        enter-active-class="transition duration-[var(--motion-dur-rise)] ease-out"
+        enter-from-class="opacity-0 -translate-x-3"
         leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
         leave-to-class="opacity-0"
         move-class="transition duration-[var(--motion-dur-base)] ease-out"
       >
+        <!-- 每一份是一块不透明的白面（.panel）：它载着文件名、页数、小计和一整套打印参数，
+             直接铺在纸上时，右下角的幽灵字会从这些要读准的数字底下透上来。
+             新进来的一份顺着走纸方向从左侧进纸（与订单行同一个方向）；
+             data-row 是给「传完落座 / 失败跳闸」找这一块用的。 -->
         <div
           v-for="row in rows"
           :key="row.key"
-          class="border p-3"
-          style="border-color: var(--border)"
+          class="panel p-3"
+          :data-row="row.key"
         >
           <div class="flex items-center gap-3">
             <span
@@ -1237,7 +1390,9 @@ onMounted(async () => {
             </span>
             <div class="min-w-0 flex-1">
               <p class="truncate text-sm font-semibold">{{ row.name }}</p>
-              <p class="tnum text-2xs text-ink-3">
+              <!-- 13px 而不是 12px：这一行里有「上传中」「共 N 页」这些中文，
+                   12px 只留给纯拉丁读数。 -->
+              <p class="tnum text-xs text-ink-3">
                 {{ prettySize(row.size) }}
                 <template v-if="row.status === 'uploading'">
                   · 上传中 {{ row.percent }}%
@@ -1340,7 +1495,7 @@ onMounted(async () => {
                算不出价时这一行明说「这一份暂时算不出」，而不是留空。 -->
           <p
             v-if="rowQuoteText(row)"
-            class="mt-1.5 tnum text-2xs"
+            class="mt-1.5 tnum text-xs"
             :style="
               rowQuote(row)?.price === null
                 ? 'color: var(--warn)'
@@ -1351,18 +1506,28 @@ onMounted(async () => {
           </p>
         </div>
 
-        <!-- 一次提交 = 一张单：这句贴在文件列表下方，因为「多选会不会多出几个单号」
+        <!-- 一次提交 = 一张单：这几行贴在文件列表下方，因为「多选会不会多出几个单号」
              正是刚选完文件的这一刻最容易被误解的事（上一版确实会拆成几个单号）。
              份数范围也写在这儿：每行的输入框本来就夹着 1-50，但一屏小字里
-             不写出来的话，学生只会在按到边界时才撞上。 -->
-        <p v-if="rows.length" key="batch-note" class="text-xs text-ink-3">
-          <template v-if="rows.length > 1">
-            共 {{ rows.length }} 份文件 · 会合成
-            <strong class="text-ink-2">一张单、一个单号</strong>；
-            每份的档位 / 份数 / 面数在单子里各自记录。
-          </template>
-          每份份数 {{ COPIES_MIN }}–{{ COPIES_MAX }}。
-        </p>
+             不写出来的话，学生只会在按到边界时才撞上。
+             写成规格行而不是一段话：三件事各占一行，键就是原句里的那个名词。 -->
+        <div v-if="rows.length" key="batch-note" class="flex flex-col gap-1.5">
+          <div v-if="rows.length > 1" class="field field--cn">
+            <span class="field__k">文件</span>
+            <span class="field__lead" />
+            <span class="field__v">共 {{ rows.length }} 份 · 会合成<strong>一张单、一个单号</strong></span>
+          </div>
+          <div v-if="rows.length > 1" class="field field--cn">
+            <span class="field__k">每份的档位 / 份数 / 面数</span>
+            <span class="field__lead" />
+            <span class="field__v">在单子里各自记录</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">每份份数</span>
+            <span class="field__lead" />
+            <span class="field__v !font-mono">{{ COPIES_MIN }}–{{ COPIES_MAX }}</span>
+          </div>
+        </div>
       </TransitionGroup>
 
       <!-- ② 打印参数 -->
@@ -1371,15 +1536,24 @@ onMounted(async () => {
         title="打印参数"
         step="STEP 2/3"
         class="mt-6 mb-3"
+        :state="stageState.second"
       />
 
       <!-- 文件模式：参数**挂在每份文件上**（上面那几行各有一套）——
-           这里只留一句说明，不再放一套会让人误以为「整批共用」的表单。
+           这里只留两行规格，不再放一套会让人误以为「整批共用」的表单。
            一次选 5 份、参数都一样时，用某一行上的「应用到全部」一下搞定。 -->
-      <p v-if="!usingPreset && rows.length > 1" class="text-xs text-ink-3">
-        每份文件的档位 / 面数 / 份数都在上面那一行里改；
-        这 {{ rows.length }} 份合成一张单（只给一个单号），参数不同的份在单子里各自记录。
-      </p>
+      <div v-if="!usingPreset && rows.length > 1" class="flex flex-col gap-1.5">
+        <div class="field field--cn">
+          <span class="field__k">每份文件的档位 / 面数 / 份数</span>
+          <span class="field__lead" />
+          <span class="field__v">都在上面那一行里改</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k">这 {{ rows.length }} 份</span>
+          <span class="field__lead" />
+          <span class="field__v">合成一张单（只给一个单号），参数不同的份在单子里各自记录</span>
+        </div>
+      </div>
 
       <div v-if="usingPreset" class="grid gap-4 sm:grid-cols-2">
         <!-- 价目项：纸张 + 类型 + 单价都在这一条里（v20 起取代了"颜色 + 纸张"两个下拉）。
@@ -1454,18 +1628,30 @@ onMounted(async () => {
           />
         </NFormItem>
       </div>
-      <p v-if="usingPreset" class="mt-2 text-xs text-ink-3">
-        份数 {{ COPIES_MIN }}-{{ COPIES_MAX }}。
-        <template v-if="(presetBoundItem) && !duplexAllowed">
-          本档<strong>不支持双面</strong>，按单面计。
-        </template>
-        <template v-if="!priceItemOptions.length && !optionsLoading">
-          价目表未配置 · 仍可下单 · 金额由管理员核定。
-        </template>
-        <template v-if="defaultsApplied">
-          已按「设置」里的<strong>默认参数</strong>预填 · 可随时修改。
-        </template>
-      </p>
+      <!-- 预设单的四条说明各占一行规格：它们各自成立与否互不相干（份数范围恒在，
+           双面、价目表、默认参数三条看条件），连成一段话时分不清哪句现在管用。 -->
+      <div v-if="usingPreset" class="mt-2 flex flex-col gap-1.5">
+        <div class="field field--cn">
+          <span class="field__k">份数</span>
+          <span class="field__lead" />
+          <span class="field__v !font-mono">{{ COPIES_MIN }}-{{ COPIES_MAX }}</span>
+        </div>
+        <div v-if="presetBoundItem && !duplexAllowed" class="field field--cn">
+          <span class="field__k">本档</span>
+          <span class="field__lead" />
+          <span class="field__v"><strong>不支持双面</strong>，按单面计</span>
+        </div>
+        <div v-if="!priceItemOptions.length && !optionsLoading" class="field field--cn">
+          <span class="field__k">价目表</span>
+          <span class="field__lead" />
+          <span class="field__v">未配置 · 仍可下单 · 金额由管理员核定</span>
+        </div>
+        <div v-if="defaultsApplied" class="field field--cn">
+          <span class="field__k">预填</span>
+          <span class="field__lead" />
+          <span class="field__v">已按「设置」里的<strong>默认参数</strong> · 可随时修改</span>
+        </div>
+      </div>
 
       <!-- 价目表弹窗：想细看才点（价目项下拉里已经带了单价，这里给的是完整那张表 + 注） -->
       <PriceTableDialog v-model:show="priceTableOpen" />
@@ -1473,13 +1659,15 @@ onMounted(async () => {
       <!-- 实时预估：文件传完（或选了预设）就显示，改一次份数/档位/面数就重算一次。
            它是这一页在改版之后新增的**唯一**一处「还没提交就有反馈」的地方 ——
            「预估」三个字必须留着：最终金额由管理员看过文件之后核定，
-           这个数只是让学生在按下提交之前心里有数。 -->
+           这个数只是让学生在按下提交之前心里有数。
+           面是不透明的淡琥珀（实底版）+ 整圈古铜框：这块载着金额，半透明的底会让
+           幽灵字从数字底下透上来，而淡琥珀描边压在实底上撑不起一条边界。 -->
       <div
         v-if="quote || quotes.length || quoting"
         class="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 border px-3 py-2.5"
         style="
-          border-color: var(--accent-tint-border);
-          background-color: var(--accent-tint-soft);
+          border-color: var(--accent-text);
+          background-color: var(--accent-tint-soft-solid);
         "
         role="status"
         aria-live="polite"
@@ -1516,7 +1704,13 @@ onMounted(async () => {
       </NFormItem>
 
       <!-- ③ 提交 -->
-      <StageHead code="03" title="提交" step="STEP 3/3" class="mt-6 mb-3" />
+      <StageHead
+        code="03"
+        title="提交"
+        step="STEP 3/3"
+        class="mt-6 mb-3"
+        :state="stageState.third"
+      />
 
       <!-- 上传进度**不在这里**：文件是选完就传的（见上面那张文件卡片），
            点「提交订单」时只剩一次建单请求，几乎不花时间。
@@ -1531,11 +1725,17 @@ onMounted(async () => {
         </p>
         <!-- **本次功能的关键提示，必须一直可见**（不是 title、不是帮助里的一句话）：
              「多选多单」是学生最容易误解的一条，误解的代价是他以为要跑几趟取件。
-             参数不同的份不拆分，而是各自记在同一张单里。 -->
-        <p v-if="!usingPreset && rows.length" class="basis-full text-xs leading-5 text-ink-2">
-          这 {{ rows.length }} 份会合成一张单，只给一个单号；参数不同的份在单子里各自记录。
-        </p>
+             参数不同的份不拆分，而是各自记在同一张单里。
+             写成一行规格：键就是那批文件，值是它们合成什么。 -->
+        <div v-if="!usingPreset && rows.length" class="basis-full">
+          <div class="field field--cn">
+            <span class="field__k">这 {{ rows.length }} 份</span>
+            <span class="field__lead" />
+            <span class="field__v">会合成一张单，只给一个单号；参数不同的份在单子里各自记录</span>
+          </div>
+        </div>
         <NButton
+          ref="submitBtn"
           type="primary"
           size="large"
           class="!font-bold"

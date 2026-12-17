@@ -143,7 +143,7 @@ const resetRules: FormRules = {
     },
   ],
   confirm_password: [
-    { required: true, message: '请再输一次新密码', trigger: ['blur', 'input'] },
+    { required: true, message: '再输一次新密码', trigger: ['blur', 'input'] },
     {
       validator: (_rule, value: string) => value === resetForm.password,
       message: '两次密码不一致',
@@ -333,7 +333,9 @@ watch(
       <!-- ② 验证码 + 新密码 -->
       <div v-else key="reset">
         <div class="mb-4 flex items-center gap-2 border-b pb-2" style="border-color: var(--border)">
-          <span class="readout">学号</span>
+          <!-- 「学号」是中文：走 .tech-label--cn（13px、标题字族、不加字距），不套 .readout ——
+               等宽加字距是给拉丁读数准备的，汉字套上去会被字距拉散。右边的学号本身仍是读数。 -->
+          <span class="tech-label text-ink-3 tech-label--cn text-xs">学号</span>
           <span class="readout ml-auto">{{ sendForm.student_id }}</span>
         </div>
 

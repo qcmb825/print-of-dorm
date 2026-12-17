@@ -43,12 +43,13 @@ import { ApiError } from '@/api/client'
 import { printersApi, printOptionsApi, staffPrintOptionsApi } from '@/api/endpoints'
 import type { PresetInput, PriceItem, Printer as PrinterEntity, PrintPreset } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
-import PageHeader from '@/components/PageHeader.vue'
 import FilePreviewDialog, { type PreviewTarget } from '@/components/FilePreviewDialog.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import PrinterManager from '@/components/PrinterManager.vue'
 import { confirmAction } from '@/composables/feedback'
 import { normalizePrice, shortTime } from '@/utils/format'
 import { PRESET_CONTENT_MAX } from '@/utils/validators'
+import { ackLine } from '@/composables/page-motion'
 
 const message = useMessage()
 
@@ -79,6 +80,16 @@ const canSubmitPreset = computed(
     && (presetForm.presetPrice.trim() === '' || normalizePrice(presetForm.presetPrice) !== null)
     && !saving.value,
 )
+
+/** 提交按钮灰着的原因（挂 title）。条件与 canSubmitPreset 一一对应，只是把「哪一条没过」说出来：
+ *  灰着的按钮不说明差在哪，等于让人猜。 */
+const presetSubmitBlockReason = computed(() => {
+  if (saving.value) return '保存中'
+  if (!presetForm.content.trim()) return '先写服务说明'
+  if (presetForm.presetPrice.trim() !== '' && normalizePrice(presetForm.presetPrice) === null)
+    return '本服务定价要是合法金额 · 最多两位小数；不定价就留空'
+  return null
+})
 
 /** 正在编辑的那条预设（列表里的原始行）。用来取服务端拼好的 `price_item_label` ——
  *  绑定的那一档可能已经停用，而停用的项不在 `price_items` 里。 */
@@ -183,6 +194,9 @@ async function load(silent = false): Promise<void> {
   }
 }
 
+/** 新建 / 编辑预设的那块面板：保存成功后让它上缘走一遍合闸线（ackLine，见 composables/page-motion）。 */
+const presetPanel = ref<HTMLElement | null>(null)
+
 async function submitPreset(): Promise<void> {
   if (!canSubmitPreset.value) return
   saving.value = true
@@ -204,6 +218,7 @@ async function submitPreset(): Promise<void> {
     }
     resetPresetForm()
     await load(true)
+    ackLine(presetPanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '保存未生效')
   } finally {
@@ -276,7 +291,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1400px]">
+  <div>
     <PageHeader
       title="打印选项"
       subtitle="预设打印服务：学生下单时可选 · 可绑价目表里的档位与定价 · 可附一份学生在线看的文档 · 停用只对新订单生效"
@@ -292,7 +307,7 @@ onMounted(load)
     <div class="grid gap-4 lg:grid-cols-2">
       <!-- ============ 预设打印服务 ============ -->
       <section class="flex min-w-0 flex-col gap-4">
-        <div class="panel p-4">
+        <div ref="presetPanel" class="panel p-4">
           <h3 class="mb-3 flex items-center gap-2 font-heading text-base font-bold">
             <component
               :is="editingPresetId === null ? Plus : Pencil"
@@ -312,10 +327,19 @@ onMounted(load)
               placeholder="例：A4 黑白双面，装订成册，次日中午前可取"
             />
           </NFormItem>
-          <p class="mb-3 text-xs text-ink-3">
-            预设没有名字，只有这一句话：
-            它会原样显示给学生，也会随订单存下来。
-          </p>
+          <!-- 说明句排成「键 ···· 值」：两行说的都是这一格「是什么、去了哪」，本来就是规格。 -->
+          <div class="mb-3 flex flex-col gap-2">
+            <div class="field field--cn">
+              <span class="field__k">预设</span>
+              <span class="field__lead" />
+              <span class="field__v">没有名字，只有这一句话</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">这一句话</span>
+              <span class="field__lead" />
+              <span class="field__v">原样显示给学生，也随订单存下来</span>
+            </div>
+          </div>
 
           <!-- 下面三项都是 v22 加的，全都选填：只填一句话的老预设照旧能用。
                绑了纸与价之后，学生下单时就不用再选一遍 —— 也就不会出现
@@ -337,11 +361,23 @@ onMounted(load)
               />
             </NFormItem>
           </div>
-          <p class="mb-3 text-xs leading-5 text-ink-3">
-            绑了纸：学生下单时不再选类型，这一档以你选的为准（它停用后本条服务仍可用）。
-            定了价：预估按「定价 × 份数」算 —— 它只是给学生看的参考，
-            最终金额还是你在订单台上确认的那个数。
-          </p>
+          <!-- 两句原本就是「绑了纸：…。定了价：…。」的键值形，直接排成规格行。 -->
+          <div class="mb-3 flex flex-col gap-2">
+            <div class="field field--cn">
+              <span class="field__k">绑了纸</span>
+              <span class="field__lead" />
+              <span class="field__v">
+                学生下单时不再选类型，这一档以你选的为准（它停用后本条服务仍可用）
+              </span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">定了价</span>
+              <span class="field__lead" />
+              <span class="field__v">
+                预估按「定价 × 份数」算 —— 它只是给学生看的参考，最终金额还是你在订单台上确认的那个数
+              </span>
+            </div>
+          </div>
 
           <div class="flex items-center gap-2">
             <NButton
@@ -349,6 +385,7 @@ onMounted(load)
               class="!font-bold"
               :loading="saving"
               :disabled="!canSubmitPreset"
+              :title="presetSubmitBlockReason ?? undefined"
               @click="submitPreset"
             >
               <template #icon><Printer :size="15" /></template>
@@ -384,7 +421,7 @@ onMounted(load)
             </NButton>
             <span class="text-xs text-ink-3">
               PDF / JPG / PNG · 学生只能在线看，不提供下载 ·
-              Word 请先导出成 PDF（浏览器渲染不出 Word 的版式）
+              Word 先导出成 PDF（浏览器渲染不出 Word 的版式）
             </span>
           </div>
         </div>
@@ -405,6 +442,9 @@ onMounted(load)
             </EmptyState>
           </div>
 
+          <!-- 启用中的那几张换成古铜框。走行内样式而不是 border-* 工具类：.panel 的边框声明在
+               base.css 的 @layer utilities 里、排在 Tailwind 生成的工具类之后，同层同特异度
+               border-* 工具类压不过它（原先挂的那句描边因此一直不起作用）。 -->
           <TransitionGroup
             v-else
             tag="ul"
@@ -419,7 +459,7 @@ onMounted(load)
               v-for="item in presets"
               :key="item.id"
               class="panel p-3.5"
-              :class="item.is_active === 1 && 'border-[var(--accent-tint-border)]'"
+              :style="item.is_active === 1 ? { borderColor: 'var(--accent-text)' } : undefined"
             >
               <div class="flex items-start justify-between gap-3">
                 <p class="min-w-0 flex-1 text-sm leading-relaxed whitespace-pre-wrap">
@@ -465,9 +505,10 @@ onMounted(load)
                 <span
                   class="tech-label px-2 py-0.5 tech-label--cn text-xs"
                   :style="
-                    item.is_active === 1
-                      ? { backgroundColor: 'var(--status-ready-bg)', color: 'var(--status-ready)' }
-                      : { backgroundColor: 'var(--muted)', color: 'var(--text-quaternary)' }
+                  item.is_active === 1
+                    ? { backgroundColor: 'var(--status-ready-bg)', color: 'var(--status-ready)' }
+                    // 「已停用」是要读的状态：退一档走三级墨。四级墨压在 --muted 上不到 3:1。
+                    : { backgroundColor: 'var(--muted)', color: 'var(--text-tertiary)' }
                   "
                 >
                   {{ item.is_active === 1 ? '已启用' : '已停用' }}
@@ -531,26 +572,48 @@ onMounted(load)
         底层那张 paper_types 表**还在**（老订单的 paper_type_id 指着它，
         /api/admin/paper-types 也仍可用）—— 只是不再有维护入口。
       -->
-      <section class="flex min-w-0 flex-col gap-4 lg:border-l lg:border-[var(--border)] lg:pl-4">
+      <section class="flex min-w-0 flex-col gap-4">
         <div class="panel p-4">
           <h3 class="mb-2 flex items-center gap-2 font-heading text-base font-bold">
             <ReceiptText :size="15" style="color: var(--accent-text)" />
             纸张与单价都在「价目表」
           </h3>
-          <p class="mb-3 text-sm leading-6 text-ink-2">
-            一条价目项 = 纸张 + 类型 + 单面价 + 双面价 + 备注，学生下单时选的就是它。
-            纸张（A4 70g、6 寸相纸这些）在价目表里与价格一起填，
-            不要在此单独维护。
-          </p>
-          <RouterLink to="/staff/pricing" class="no-underline">
-            <NButton size="small" type="primary" class="!font-bold">
+          <!-- 说明段排成规格行（一条事实一行）；入口按钮挪到几行之后：
+               先读完「价目项由什么组成、纸在哪维护」，再动身去那一页。 -->
+          <div class="flex flex-col gap-2">
+            <div class="field field--cn">
+              <span class="field__k">一条价目项</span>
+              <span class="field__lead" />
+              <span class="field__v">纸张 + 类型 + 单面价 + 双面价 + 备注</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">学生下单时选的</span>
+              <span class="field__lead" />
+              <span class="field__v">价目项</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">纸张</span>
+              <span class="field__lead" />
+              <span class="field__v">A4 70g、6 寸相纸这些，在价目表里与价格一起填</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">此处</span>
+              <span class="field__lead" />
+              <span class="field__v">不单独维护纸张</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">历史订单</span>
+              <span class="field__lead" />
+              <span class="field__v">「用什么纸」一句存的是下单当时的快照，不受这次调整影响</span>
+            </div>
+          </div>
+          <RouterLink to="/staff/pricing" class="mt-4 block no-underline">
+            <!-- 去另一页的入口是默认按钮：这一屏唯一的主按钮是左栏的「新建预设」。 -->
+            <NButton size="small">
               <template #icon><ReceiptText :size="15" /></template>
               维护价目表
             </NButton>
           </RouterLink>
-          <p class="mt-3 text-xs text-ink-3">
-            历史订单里那句「用什么纸」存的是下单当时的快照，不受这次调整影响。
-          </p>
         </div>
 
         <div class="panel p-4">
@@ -558,15 +621,45 @@ onMounted(load)
             <FileText :size="15" style="color: var(--accent-text)" />
             预设的附带文档
           </h3>
-          <p class="text-sm leading-6 text-ink-2">
-            一条服务可以带一份「标准文档」（模板、样张），学生在下单页点开就能看，
-            <strong>只能在线看</strong> —— 界面里没有下载入口。
-          </p>
-          <p class="mt-2 text-xs leading-5 text-ink-3">
-            只收 PDF / JPG / PNG：判据是浏览器能不能把它原样渲染出来。
-            Word 文档请先导出成 PDF —— 转成文本再预览，学生看到的版式和真正打出来的
-            不是一回事，而这一屏的用途恰恰是「看一眼长什么样」。
-          </p>
+          <div class="flex flex-col gap-2">
+            <div class="field field--cn">
+              <span class="field__k">一条服务可以带</span>
+              <span class="field__lead" />
+              <span class="field__v">一份「标准文档」（模板、样张）</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">学生</span>
+              <span class="field__lead" />
+              <span class="field__v">在下单页点开就能看</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">查看方式</span>
+              <span class="field__lead" />
+              <span class="field__v"><strong>只能在线看</strong> —— 界面里没有下载入口</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">格式</span>
+              <span class="field__lead" />
+              <span class="field__v">只收 PDF / JPG / PNG</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">格式的判据</span>
+              <span class="field__lead" />
+              <span class="field__v">浏览器能不能把它原样渲染出来</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">Word 文档</span>
+              <span class="field__lead" />
+              <span class="field__v">先导出成 PDF</span>
+            </div>
+            <div class="field field--cn">
+              <span class="field__k">转成文本再预览</span>
+              <span class="field__lead" />
+              <span class="field__v">
+                学生看到的版式和真正打出来的不是一回事，而这一屏的用途恰恰是「看一眼长什么样」
+              </span>
+            </div>
+          </div>
         </div>
       </section>
     </div>

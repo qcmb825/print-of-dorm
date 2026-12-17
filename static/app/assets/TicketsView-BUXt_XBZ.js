@@ -1,0 +1,1 @@
+import{Bt as e,lt as t,q as n,z as r}from"./client-BEiZIFW6.js";import{t as i}from"./TicketPanel-Dg9LqSE0.js";import{t as a}from"./auth-LreAUqIM.js";var o=n({__name:`TicketsView`,setup(n){let o=a();return(n,a)=>(t(),r(i,{staff:!0,"current-user-id":e(o).user?.id??0},null,8,[`current-user-id`]))}});export{o as default};

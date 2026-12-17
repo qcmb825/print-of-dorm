@@ -190,9 +190,10 @@ const CHECKS = [
     'background',
     4.5,
     'known',
-    '40% 透明度，实测约 2.6:1。它现在只作纯装饰（空值占位、时间戳底纹）；' +
-      '凡是承担信息的用法都已改走 text-tertiary 或 accent-text。' +
-      '想往这个桶里继续丢「要读的字」之前，先把它改成一条 must。',
+    '45% 墨，实测不到 3:1。**只许作纯装饰**：刻度、空值处的短横、插图底纹。' +
+      '装饰读数（.readout 一族）不走它 —— 小号技术字是要读清的标注，已改走 text-tertiary。' +
+      '模板里若还剩拿 text-ink-4 当说明文字的地方，那是待修项，不是这个例外的适用范围：' +
+      '想往这个桶里放「要读的字」之前，先把它改成 text-ink-3。',
   ],
   ['text-disabled', 'background', 4.5, 'known', '失效控件豁免（WCAG 1.4.3 不要求）。仅用于 disabled 态。'],
   [
@@ -202,6 +203,17 @@ const CHECKS = [
     'known',
     'muted 底上的次要说明，贴着 4.4:1。要在 muted 底上放小字就换 text-tertiary。',
   ],
+  /* 禁用态的字是**特意留着的**（「撤回」这类按钮禁用后标签仍要读得出、原因写在 title 里）。
+     「不可点」由中性底 + 退一档的墨表达，不由看不清表达 —— 所以它必须自己过线。 */
+  ['text-tertiary', 'muted', 4.5, 'must', '禁用按钮 / 禁用选项名上的字（中性底 + 三级墨）'],
+  /* 读数落在不透明的白面上（面板、指标格、工单行）。 */
+  ['text-tertiary', 'surface-overlay', 4.5, 'must', '白面上的三级文字与装饰读数'],
+  ['text-secondary', 'surface-overlay', 4.5, 'must', '白面上的次要正文'],
+  ['text-tertiary', 'accent-tint-solid', 4.5, 'must', '悬停的工单行、悬停的次级按钮里的字'],
+  ['text-primary', 'accent-tint-solid', 4.5, 'must', '悬停行里的标题与数字'],
+  ['text-tertiary', 'accent-tint-soft-solid', 4.5, 'must', '强调格里的提示行'],
+  ['text-primary', 'accent-tint-soft-solid', 4.5, 'must', '强调格 / 强调区块里的正文与数字'],
+  ['text-secondary', 'accent-tint-soft-solid', 4.5, 'must', '强调区块里的说明行'],
 
   // —— 强调色的「线 / 文字」一侧 ——
   ['accent-text', 'background', 4.5, 'must', '强调色当文字（侧栏激活项、指标值、取件码）'],
@@ -221,7 +233,20 @@ const CHECKS = [
   ['accent-text', '@tint', 4.5, 'must', 'accent-tint 底上的强调文字（图标底、spec-chip）'],
   ['accent-text', '@tint-soft', 4.5, 'must', 'accent-tint-soft 底上的强调文字'],
   ['accent-text', '@tint-soft-muted', 4.5, 'must', '同上，叠在 muted 底上'],
+  ['accent-text', 'accent-tint-solid', 4.5, 'must', '强调文字压在实底的淡琥珀上（悬停的工单行、悬停的次级按钮）'],
+  ['accent-text', 'accent-tint-soft-solid', 4.5, 'must', '强调格里的数字与图标'],
+  ['accent-text', 'surface-overlay', 4.5, 'must', '白面上的强调文字（指标值、取件码、链接）'],
   ['accent-text', 'background', 3, 'must', '非文本用途：焦点轮廓、激活色条、图表线（WCAG 1.4.11）'],
+
+  // —— 墨面（留黑）：表头、页脚带、侧栏封条。脚下永远是墨，所以按墨底检查 ——
+  ['on-ink', 'surface-ink', 4.5, 'must', '墨面上的正文：表头的列名、封条上的大字'],
+  ['on-ink-muted', 'surface-ink', 4.5, 'must', '墨面上的读数与次级标注'],
+  ['on-ink', 'surface-ink-hover', 4.5, 'must', '表头被指着时，列名仍要读得出'],
+  ['on-ink-muted', 'surface-ink-hover', 4.5, 'must', '表头被指着时的读数'],
+  ['on-ink-muted', 'surface-ink', 3, 'must', '非文本用途：墨面上的刻度、点线、未激活的图标'],
+  ['primary', 'surface-ink', 3, 'must', '墨面上的琥珀记号（状态灯、激活的排序图标、封条的斜纹条）'],
+  /* 这里刻意**不登记** accent-text / surface-ink：古铜压墨只有约 2.4:1，而 known 的意思是
+     「已知且可以接受」。墨面上用古铜不是可以接受，是写错了 —— 强调一律走 primary。 */
 
   // —— 强调色的「填充」一侧 ——
   [
@@ -231,6 +256,17 @@ const CHECKS = [
     'must',
     '填充与它承载的内容（主按钮、菜单/分页激活块上的文字）。' +
       '荧光黄本身在浅底上只有 1.05:1，**只允许出现在这一条检查里当背景**。',
+  ],
+  /* 古铜压琥珀够不上小字的 4.5:1，只够大字（WCAG 1.4.3：≥ 24px，或 ≥ 18.66px 的粗体）。
+     按 3:1 登记成 must，是为了盯住它不掉出大字门槛 —— 这不是放宽：琥珀面上的小字
+     一律走 primary-foreground（上面那一条 4.5:1 的检查）。 */
+  [
+    'accent-text',
+    'primary',
+    3,
+    'must',
+    '古铜字压在琥珀面上：登录页标题梁上的猫叫（巨号粗体，属于大字）。' +
+      '**只许用于大号文字**；小字压琥珀用 primary-foreground。',
   ],
 
   // —— 次级强调色 ——
@@ -278,13 +314,23 @@ const CHECKS = [
   ],
 
   // —— 非文本分隔 ——
+  /* 三档墨线。--border 从「按设计就是极淡的分隔」改成**看得见的硬线**（2026-12）：
+     它现在是面板外框、表格行线、输入框以外的全部边界，WCAG 1.4.11 的 3:1 对它成立，
+     所以是一条 must 而不是例外。三种底各查一遍 —— 线是带透明度的，
+     铺在纸面、白面、下沉面上是三个不同的合成色。 */
+  ['border', 'background', 3, 'must', '分隔线与面板外框，压在纸底上'],
+  ['border', 'surface-overlay', 3, 'must', '同上，压在白面上（面板内的行线、点线引导）'],
+  ['border', 'muted', 3, 'must', '同上，压在下沉面上'],
+  ['border-strong', 'background', 3, 'must', '「物」的框：输入框、次级按钮、数据格'],
+  ['border-strong', 'surface-overlay', 3, 'must', '同上，压在白面上'],
   [
-    'border',
+    'border-subtle',
     'background',
     3,
     'known',
-    '分隔线与面板描边，浅色下约 1.23:1。它按设计就是极淡的分隔，' +
-      '而且从不作为「唯一的语义边界」：状态一律另配颜色 + 文字。',
+    '发丝线，按设计不到 3:1。只给「有它更好、没它也行」的装饰性分隔用，' +
+      '必须待在一圈硬线框住的面板内部，不许独自承担一处边界 —— 那是 --border 的活。' +
+      '哪天要让它单独画一条有人需要看见的线，先把它提成 must。',
   ],
   [
     'accent-tint-border',

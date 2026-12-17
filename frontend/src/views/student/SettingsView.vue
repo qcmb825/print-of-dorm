@@ -22,7 +22,7 @@
  *  除此之外仍然不拉别的东西：底部的工单入口只是个跳转，不顺手拉一遍工单数
  *  （未读回复在工单页自己带徽标），纸张列表也只在点开「默认纸张」那一栏时才拉。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import {
   BellRing,
   HardDrive,
@@ -55,7 +55,14 @@ import { authApi, printOptionsApi } from '@/api/endpoints'
 import { OTHER_CONTACT_LABELS } from '@/api/types'
 import type { MeOverviewResponse, OtherContactType, UserPrefs } from '@/api/types'
 import { confirmAction, notify } from '@/composables/feedback'
-import { useBreakerTrip } from '@/composables/motion'
+import {
+  prefersReducedMotion,
+  useBreakerTrip,
+  useRollText,
+  useValueTick,
+  whenRevealed,
+} from '@/composables/motion'
+import { ackLine, afterAssembly, revealBlocks } from '@/composables/page-motion'
 import { useAuthStore } from '@/stores/auth'
 import { formatBytes, priceLabel, shortTime } from '@/utils/format'
 import {
@@ -183,6 +190,74 @@ const quotaColor = computed(() => {
 /** 老账号没补 QQ：这条提示比别的都靠前，因为它直接决定收不收得到取件邮件。 */
 const needsQq = computed(() => !!account.value && !account.value.qq)
 
+/* ---------- 存储用量的读数（走纸）----------
+ * 用量与件数都走读数滚动（useRollText，与上面四格同一套）：首次从零摆到读数，
+ * 换场里挂上来时等面板让开再摆。formatBytes 的结果（「12.3 MB」）是一个裸的量 ——
+ * 数值前后只有单位记号，所以滚得起来。写在句子里的数只把那一个数单独滚：
+ * 「未完成的上传」里的已用片数滚，上限（n / m 里的 m）是配额、不滚。 */
+const usedText = useRollText(() => (usage.value ? formatBytes(usage.value.used_bytes) : '—'), {
+  wait: whenRevealed,
+})
+const quotaText = useRollText(() => (usage.value ? formatBytes(usage.value.quota_bytes) : '—'), {
+  wait: whenRevealed,
+})
+const ordersCountText = useRollText(() => usage.value?.orders_count ?? 0, { wait: whenRevealed })
+const ordersBytesText = useRollText(
+  () => (usage.value ? formatBytes(usage.value.orders_bytes) : '—'),
+  { wait: whenRevealed },
+)
+const chunksCountText = useRollText(() => usage.value?.chunks_count ?? 0, { wait: whenRevealed })
+const chunksBytesText = useRollText(
+  () => (usage.value ? formatBytes(usage.value.chunks_bytes) : '—'),
+  { wait: whenRevealed },
+)
+/** 手点刷新之后用量变了：总用量那一格亮一下（口径与「我的订单」的四格相同）。 */
+const tickUsed = useValueTick(() => usage.value?.used_bytes)
+
+/** 配额条露面时从零充到读数。条的宽度由 quotaShown 给：数据到了它先停在 0，
+ *  等这一块露面之后再把真值交给它 —— 中间那一程走的是 transition（曲线取走纸那一支）。
+ *  「露面」有两种：换场里挂上来的，等面板让开、再等装着它的这块面板落定（afterAssembly）；
+ *  就地刷新的，立刻跟着变。减少动效下直接给终值：条子的长短是信息，充填的过程才是动效。 */
+const quotaShown = ref(0)
+const quotaFill = ref<HTMLElement | null>(null)
+/** 页面根节点：四格读数按标记从它上面找。 */
+const pageEl = ref<HTMLElement | null>(null)
+let quotaRevealed = false
+
+/** 四格读数的入位：排在装配序列里时由装配负责（数据在面板让开之前就到），
+ *  晚于装配到的时候才在这里依次入位 —— 所以等露面、等 DOM 画出来之后再找它们。 */
+watch(
+  () => overview.value !== null,
+  (has) => {
+    if (!has || !pageEl.value) return
+    void whenRevealed().then(() => {
+      void nextTick(() => revealBlocks(pageEl.value, '[data-cell]'))
+    })
+  },
+)
+
+watch(usage, (snapshot) => {
+  if (!snapshot) return
+  if (quotaRevealed || prefersReducedMotion.value) {
+    quotaRevealed = true
+    quotaShown.value = quotaPercent.value
+    return
+  }
+  quotaRevealed = true
+  void whenRevealed()
+    .then(async (waited): Promise<number> => {
+      if (!waited) return 0
+      // 这个观察者在 DOM 更新之前跑：此时面板还没画出来，等下一拍才问得到它在序列里排第几。
+      await nextTick()
+      return afterAssembly(quotaFill.value)
+    })
+    .then((delay) => {
+      window.setTimeout(() => {
+        quotaShown.value = quotaPercent.value
+      }, delay)
+    })
+})
+
 async function load(resetForm = true): Promise<void> {
   loading.value = true
   overviewError.value = false
@@ -233,6 +308,8 @@ async function saveProfile(): Promise<void> {
       overview.value.account.contact = response.user.contact
     }
     notify.success('资料已更新')
+    // 办成了：面板上缘自左向右亮一条合闸线（与保存失败的跳闸是同一块面板顶边的两半）。
+    ackLine(profilePanel.value)
   } catch (error) {
     tripProfile(profilePanel.value)
     notify.error(error instanceof ApiError ? error.message : '资料未写入 · 稍后重试')
@@ -373,6 +450,7 @@ async function savePrefs(): Promise<void> {
     fillPrefs(response.prefs)
     prefsLines.value = response.lines
     notify.success('偏好已保存')
+    ackLine(prefsPanel.value)
   } catch (error) {
     tripPrefs(prefsPanel.value)
     notify.error(error instanceof ApiError ? error.message : '偏好未写入 · 稍后重试')
@@ -458,7 +536,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
+  <!-- 不套自己的居中容器：栏宽由外壳给（.shell-column），页头与读数格的左右缘
+       才和公告条、顶栏落在同一条线上。往下几块都是表单，各自用 .measure 左对齐地
+       收窄到好读的宽度，右边空出的一栏留给幽灵字。 -->
+  <div ref="pageEl">
     <PageHeader
       heading="md"
       title="设置"
@@ -495,40 +576,48 @@ onMounted(() => {
         在下方「QQ 号」一栏补填（5-12 位数字）。
       </NAlert>
 
-      <!-- 我的下单概况：统一走 StatCell（刻度轨小读数格，此处原先把刻度轨弄丢了） -->
+      <!-- 我的下单概况：统一走 StatCell（刻度轨小读数格，此处原先把刻度轨弄丢了）。
+           入位：排在装配序列里时由装配负责，晚于装配到的时候由 revealBlocks 依次入位。 -->
       <section class="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        <StatCell label="我的单数" :value="orders?.total ?? 0" />
-        <StatCell label="进行中" :value="orders?.in_progress ?? 0" />
-        <StatCell label="待取件" :value="orders?.ready ?? 0" accent />
+        <StatCell label="我的单数" :value="orders?.total ?? 0" data-cell />
+        <StatCell label="进行中" :value="orders?.in_progress ?? 0" data-cell />
+        <StatCell label="待取件" :value="orders?.ready ?? 0" accent data-cell />
         <!-- 金额走 format.ts 的 priceLabel，不在模板里 toFixed：
              同一个数在别处显示成另一种写法时，没人会去查是哪一处写的。 -->
-        <StatCell label="累计花费" :value="orders ? priceLabel(orders.spent) : '—'" />
+        <StatCell label="累计花费" :value="orders ? priceLabel(orders.spent) : '—'" data-cell />
       </section>
 
       <!-- 存储用量 -->
-      <section class="panel panel-raised mb-3 p-3.5 sm:p-4">
+      <section class="panel panel-raised measure mb-3 p-3.5 sm:p-4">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 class="flex items-center gap-1.5 font-heading text-base font-bold">
             <HardDrive :size="15"  />
             存储用量
           </h2>
-          <span class="tnum text-xs text-ink-3">
-            {{ usage ? formatBytes(usage.used_bytes) : '—' }} /
-            {{ usage ? formatBytes(usage.quota_bytes) : '—' }}
+          <!-- 读数滚动 + 变化亮一下（见 usedText / tickUsed）。 -->
+          <span
+            class="value-tick tnum text-xs text-ink-3"
+            :class="tickUsed && 'value-tick--on'"
+          >
+            {{ usedText }} /
+            {{ quotaText }}
           </span>
         </div>
 
         <div class="mt-2.5 h-2 w-full overflow-hidden" style="background-color: var(--muted)">
-          <!-- 宽度条：重新拉取数据时会从旧值滑到新值，所以这条 transition 不能省。
+          <!-- 宽度条：露面时从零充到读数（quotaShown），重新拉取数据时也会从旧值滑到新值，
+               所以这条 transition 不能省。
                时长/曲线一律走 --motion-* 令牌（项目规矩：组件里不写裸毫秒和 cubic-bezier）；
+               曲线取走纸那一支 —— 条子是「充起来的」，不是「长出来的」。
                .transitions 这种工具类本仓并不存在 —— 写了不报错，只是没有任何效果。
-               减少动效的兜底由 base.css 里那条全局 `* { transition-duration: .001ms !important }` 负责。 -->
+               减少动效：全局兜底把过渡压到零，quotaShown 也直接给终值（见那里的注释）。 -->
           <div
+            ref="quotaFill"
             class="h-full"
             :style="{
-              width: `${quotaPercent}%`,
+              width: `${quotaShown}%`,
               backgroundColor: quotaColor,
-              transition: 'width var(--motion-dur-slow) var(--motion-ease-out), background-color var(--motion-dur-base) var(--motion-ease-out)',
+              transition: 'width var(--motion-dur-rack) var(--motion-ease-feed), background-color var(--motion-dur-base) var(--motion-ease-out)',
             }"
           />
         </div>
@@ -537,16 +626,16 @@ onMounted(() => {
           <div class="px-2.5 py-2" style="background-color: var(--muted)">
             <dt class="tech-label text-ink-3 tech-label--cn text-xs">订单里的文件</dt>
             <dd class="mt-1 mb-0 text-ink-2">
-              {{ usage?.orders_count ?? 0 }} 个 ·
-              <span class="tnum">{{ usage ? formatBytes(usage.orders_bytes) : '—' }}</span>
+              {{ ordersCountText }} 个 ·
+              <span class="tnum">{{ ordersBytesText }}</span>
               <span class="mt-0.5 block text-ink-3">未完成订单的文件需保留给打印员</span>
             </dd>
           </div>
           <div class="px-2.5 py-2" style="background-color: var(--muted)">
             <dt class="tech-label text-ink-3 tech-label--cn text-xs">未完成的上传</dt>
             <dd class="mt-1 mb-0 text-ink-2">
-              {{ usage?.chunks_count ?? 0 }} / {{ usage?.chunks_max ?? 0 }} 个 ·
-              <span class="tnum">{{ usage ? formatBytes(usage.chunks_bytes) : '—' }}</span>
+              {{ chunksCountText }} / {{ usage?.chunks_max ?? 0 }} 个 ·
+              <span class="tnum">{{ chunksBytesText }}</span>
               <span class="mt-0.5 block text-ink-3">上传中断留下的临时数据 · 重传或终止即可</span>
             </dd>
           </div>
@@ -560,7 +649,7 @@ onMounted(() => {
       <!-- 账号资料 -->
       <section
         ref="profilePanel"
-        class="panel panel-raised relative mb-3 p-3.5 sm:p-4"
+        class="panel panel-raised measure relative mb-3 p-3.5 sm:p-4"
         :class="profileTripped && 'trip trip--on'"
       >
         <h2 class="mb-3 flex items-center gap-1.5 font-heading text-base font-bold">
@@ -568,22 +657,31 @@ onMounted(() => {
           账号资料
         </h2>
 
-        <dl class="mb-3 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-          <div class="flex items-baseline justify-between gap-2 border-b pb-1.5" style="border-color: var(--border)">
-            <dt class="tech-label text-ink-3 tech-label--cn text-xs">学号（登录名）</dt>
-            <dd class="tnum m-0 font-semibold">{{ account?.student_id }}</dd>
+        <!-- 只读的四项账号事实：与全站的规格行同一个形状（键 ···· 值），不再是实线下划线的旧样式。
+             外层仍是 dl —— 键是 dt、值是 dd，读屏软件照旧按「术语 — 描述」读出。
+             点线引导也做成一个 dd：dl 的分组里只放得下 dt / dd，而它又必须是 .field 的
+             直接子元素，才能跟着 base.css 里 .field 的改动一起变。它不承载内容，对读屏隐藏。
+             学号、姓名是身份，值保持加粗；两个时间是查证用的读数，取等宽、常规字重。 -->
+        <dl class="mb-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2">
+          <div class="field field--cn">
+            <dt class="field__k">学号（登录名）</dt>
+            <dd class="field__lead m-0" aria-hidden="true" />
+            <dd class="field__v m-0 !font-mono font-semibold">{{ account?.student_id }}</dd>
           </div>
-          <div class="flex items-baseline justify-between gap-2 border-b pb-1.5" style="border-color: var(--border)">
-            <dt class="tech-label text-ink-3 tech-label--cn text-xs">姓名</dt>
-            <dd class="m-0 font-semibold">{{ account?.real_name }}</dd>
+          <div class="field field--cn">
+            <dt class="field__k">姓名</dt>
+            <dd class="field__lead m-0" aria-hidden="true" />
+            <dd class="field__v m-0 font-semibold">{{ account?.real_name }}</dd>
           </div>
-          <div class="flex items-baseline justify-between gap-2 border-b pb-1.5" style="border-color: var(--border)">
-            <dt class="tech-label text-ink-3 tech-label--cn text-xs">注册时间</dt>
-            <dd class="tnum m-0 text-ink-2">{{ shortTime(account?.create_time) }}</dd>
+          <div class="field field--cn">
+            <dt class="field__k">注册时间</dt>
+            <dd class="field__lead m-0" aria-hidden="true" />
+            <dd class="field__v m-0 !font-mono">{{ shortTime(account?.create_time) }}</dd>
           </div>
-          <div class="flex items-baseline justify-between gap-2 border-b pb-1.5" style="border-color: var(--border)">
-            <dt class="tech-label text-ink-3 tech-label--cn text-xs">上次登录</dt>
-            <dd class="tnum m-0 text-ink-2">{{ shortTime(account?.last_login) }}</dd>
+          <div class="field field--cn">
+            <dt class="field__k">上次登录</dt>
+            <dd class="field__lead m-0" aria-hidden="true" />
+            <dd class="field__v m-0 !font-mono">{{ shortTime(account?.last_login) }}</dd>
           </div>
         </dl>
 
@@ -667,7 +765,7 @@ onMounted(() => {
            这一栏是学生唯一会关心的通知渠道，而他要知道的是
            「信发到哪、什么时候发、没收到找谁」这三件事，
            塞在表单底下会被当成又一段免责声明直接跳过去。 -->
-      <section class="panel panel-raised mb-3 p-3.5 sm:p-4">
+      <section class="panel panel-raised measure mb-3 p-3.5 sm:p-4">
         <h2 class="mb-1 flex items-center gap-1.5 font-heading text-base font-bold">
           <Mail :size="15"  />
           取件提醒
@@ -704,14 +802,41 @@ onMounted(() => {
           </div>
         </dl>
 
-        <p class="mt-3 mb-0 text-xs leading-5 text-ink-3">
-          只认 QQ：微信号推不出邮箱，「其他联系方式」里的邮箱<strong>仅为备用</strong>。
-          未收到时按此顺序排查：
-          ① 查 QQ 邮箱的<strong>垃圾箱</strong>与「未读邮件」；
-          ② 核对上面那栏 QQ 号（地址是
-          <span class="tnum">&lt;QQ号&gt;@qq.com</span>，填错一位即寄给他人）；
-          ③ 仍未收到就在「问题反馈」里留言，管理员可查看订单。
-        </p>
+        <!-- 排查那一段改成规格行：原先三件事（只认什么、什么只是备用、没收到按什么顺序查）
+             连成四行字，读的人要把 ①②③ 从句子中间挑出来。现在一条事实一行，
+             顺序落在键的编号上 —— 顺序本身就是这里的信息。 -->
+        <div class="mt-3 flex flex-col gap-1.5">
+          <div class="field field--cn">
+            <span class="field__k">只认 QQ</span>
+            <span class="field__lead" />
+            <span class="field__v">微信号推不出邮箱</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">「其他联系方式」里的邮箱</span>
+            <span class="field__lead" />
+            <span class="field__v"><strong>仅为备用</strong></span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">未收到时</span>
+            <span class="field__lead" />
+            <span class="field__v">按此顺序排查</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">01</span>
+            <span class="field__lead" />
+            <span class="field__v">查 QQ 邮箱的<strong>垃圾箱</strong>与「未读邮件」</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">02</span>
+            <span class="field__lead" />
+            <span class="field__v">核对上面那栏 QQ 号 · 地址是 <span class="tnum">&lt;QQ号&gt;@qq.com</span>，填错一位即寄给他人</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">03</span>
+            <span class="field__lead" />
+            <span class="field__v">仍未收到就在「问题反馈」里留言，管理员可查看订单</span>
+          </div>
+        </div>
       </section>
 
       <!-- 通知与偏好。放在「取件提醒」后面是有意的顺序：上一块讲「信怎么发」，
@@ -719,7 +844,7 @@ onMounted(() => {
            两个问题挨着，人才不会以为上一块那些设置改不了。 -->
       <section
         ref="prefsPanel"
-        class="panel panel-raised relative mb-3 p-3.5 sm:p-4"
+        class="panel panel-raised measure relative mb-3 p-3.5 sm:p-4"
         :class="prefsTripped && 'trip trip--on'"
       >
         <h2 class="mb-1 flex items-center gap-1.5 font-heading text-base font-bold">
@@ -890,6 +1015,9 @@ onMounted(() => {
             </li>
           </ul>
 
+          <!-- 这一屏只留一颗主按钮（「账号资料」的保存资料）。偏好与密码各有各的保存，
+               三颗都做成琥珀的话，同屏会出现三块黄面，分不出哪一颗是这一屏要你按的；
+               默认按钮的白面 + 墨框照样说明「这一颗可以按」。 -->
           <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p class="m-0 text-xs leading-5" :class="quietIssue && 'text-[var(--err)]'">
               <template v-if="quietIssue">{{ quietIssue }}</template>
@@ -897,7 +1025,6 @@ onMounted(() => {
               <template v-else>默认参数仅用于预填下单表单 · 下单时可随时修改。</template>
             </p>
             <NButton
-              type="primary"
               size="small"
               :loading="savingPrefs"
               :disabled="!prefsDirty || !!quietIssue"
@@ -919,15 +1046,36 @@ onMounted(() => {
 
       <!-- 账号与其他。收尾的一块：前四块都是「改自己的东西」，
            这一块是「离开 / 找人说事」，混进上面任何一块都会让那一块的标题变味。 -->
-      <section class="panel panel-raised p-3.5 sm:p-4">
+      <section class="panel panel-raised measure p-3.5 sm:p-4">
         <h2 class="mb-1 flex items-center gap-1.5 font-heading text-base font-bold">
           <MessageSquare :size="15"  />
           账号与其他
         </h2>
-        <p class="mb-3 text-xs leading-5 text-ink-3">
-          与订单无关的问题（打印出错、退款、账号异常）走工单 · 管理员能看到订单情况。
-          退出登录只影响当前设备；其他设备需改密码才会下线。
-        </p>
+        <!-- 上下两段说明各自改成规格行：每行的键取原句里的那个名词（退出登录、注销账号…），
+             值是原句剩下的半句。原先一段话里并排说着四五件事，读的人要自己断句。
+             第一组顶上留一段：原来那段话是 p，靠浏览器默认的上外边距与标题隔开。 -->
+        <div class="mb-3 mt-3 flex flex-col gap-1.5">
+          <div class="field field--cn">
+            <span class="field__k">与订单无关的问题</span>
+            <span class="field__lead" />
+            <span class="field__v">打印出错、退款、账号异常 · 走工单</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">管理员</span>
+            <span class="field__lead" />
+            <span class="field__v">能看到订单情况</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">退出登录</span>
+            <span class="field__lead" />
+            <span class="field__v">只影响当前设备</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">其他设备</span>
+            <span class="field__lead" />
+            <span class="field__v">需改密码才会下线</span>
+          </div>
+        </div>
 
         <div class="flex flex-wrap items-center gap-2">
           <!-- 工单入口用普通按钮而不是 RouterLink：这里是「设置页里的一个动作」，
@@ -942,12 +1090,33 @@ onMounted(() => {
           </NButton>
         </div>
 
-        <p class="mt-3 mb-0 text-xs leading-5 text-ink-3">
-          <strong>注销账号（退学、毕业不再使用）不在这里</strong>：
-          注销后昵称与学号会被让出，他人可注册同名；必须由管理员在账号管理里确认，
-          本人做不了。需要注销就在「我的工单」里说明学号，管理员核实后处理；
-          订单与工单记录都会保留，必要时可以恢复。
-        </p>
+        <div class="mt-3 flex flex-col gap-1.5">
+          <div class="field field--cn">
+            <span class="field__k">注销账号</span>
+            <span class="field__lead" />
+            <span class="field__v">退学、毕业不再使用 · <strong>不在这里</strong></span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">昵称与学号</span>
+            <span class="field__lead" />
+            <span class="field__v">注销后会被让出 · 他人可注册同名</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">本人</span>
+            <span class="field__lead" />
+            <span class="field__v">做不了 · 必须由管理员在账号管理里确认</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">我的工单</span>
+            <span class="field__lead" />
+            <span class="field__v">需要注销就在这里说明学号 · 管理员核实后处理</span>
+          </div>
+          <div class="field field--cn">
+            <span class="field__k">订单与工单记录</span>
+            <span class="field__lead" />
+            <span class="field__v">都会保留 · 必要时可以恢复</span>
+          </div>
+        </div>
       </section>
     </template>
   </div>

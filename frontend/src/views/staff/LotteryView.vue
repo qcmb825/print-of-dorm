@@ -34,6 +34,8 @@ import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { confirmAction } from '@/composables/feedback'
 import { fullTime } from '@/utils/format'
+import { ackLine } from '@/composables/page-motion'
+import { RollReadout } from './motion-kit'
 
 const message = useMessage()
 
@@ -254,6 +256,11 @@ async function select(id: number): Promise<void> {
 }
 
 // ---- 动作 ----
+/** 建活动那张表单与活动记录那张表：改动成功后让对应面板上缘走一遍合闸线（ackLine，
+ *  见 composables/page-motion）。表单归表单，开奖 / 归档 / 删除落在记录上。 */
+const formPanel = ref<HTMLElement | null>(null)
+const listPanel = ref<HTMLElement | null>(null)
+
 async function save(): Promise<void> {
   if (saving.value) return
   //    逐档校验：哪一档有问题就说清是第几档。一次性把 NInputNumber 的 null
@@ -305,6 +312,8 @@ async function save(): Promise<void> {
       message.success('已创建')
     }
     await load()
+    ackLine(formPanel.value)
+    ackLine(listPanel.value)
   } catch (error) {
     //    ⚠️ 这里原本写的是「失败文案由全局层弹」——**项目里没有那个全局层**：
     //    main.ts 只挂 provider、client.ts 只 reject、feedback.ts 只注册 message 实例，
@@ -331,6 +340,7 @@ async function drawNow(): Promise<void> {
     await lotteryApi.adminDraw(target)
     message.success('已开奖')
     await load()
+    ackLine(listPanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '开奖没生效 · 稍后重试')
   } finally {
@@ -352,6 +362,7 @@ async function archiveNow(): Promise<void> {
     await lotteryApi.adminArchive(target)
     message.success('已归档')
     await load()
+    ackLine(listPanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '归档没生效 · 稍后重试')
   } finally {
@@ -374,6 +385,7 @@ async function remove(): Promise<void> {
     await lotteryApi.adminDelete(target)
     message.success('已删除')
     await load()
+    ackLine(listPanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '删除没生效 · 稍后重试')
   } finally {
@@ -417,6 +429,7 @@ async function onImagePicked(event: Event): Promise<void> {
     //    列表与详情都要重取：列表里那一列的「图」标记也来自 prizes。
     //    load() 会保留当前详情内容，避免刷新时整张名单闪成骨架。
     await load()
+    ackLine(formPanel.value)
   } catch (error) {
     message.error(error instanceof ApiError ? error.message : '配图没更新 · 稍后重试')
   } finally {
@@ -442,7 +455,9 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
+  <!-- 栏宽由外壳给（.shell-column）。这一页原先自己收在 max-w-6xl 里居中，左缘比订单台缩进一截；
+       现在两张表占满栏，建活动的表单用 .measure 左对齐收窄。 -->
+  <div>
     <PageHeader heading="lg" title="抽奖" subtitle="奖品结余同奖品累计 · 开奖后名单冻结">
       <template #actions>
         <NButton size="small" quaternary :loading="loading" @click="load()">
@@ -459,7 +474,7 @@ onMounted(load)
 
     <template v-else>
       <!-- 建活动 / 编辑进行中的那一期。同一张表单两种用途，editingId 区分。 -->
-      <section class="panel panel-raised mb-4 p-4 sm:p-5">
+      <section ref="formPanel" class="panel panel-raised mb-4 p-4 sm:p-5">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 class="font-heading text-base font-bold">
             {{ editingId ? '编辑进行中的抽奖' : '建新一期' }}
@@ -467,13 +482,17 @@ onMounted(load)
           <span v-if="editingId" class="readout">EDITING #{{ editingId }}</span>
         </div>
 
-        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <!-- 表单体收窄到阅读度量（.measure，左对齐），标题行照旧满栏：栏宽之后
+             日期选择器与奖品名输入框都会铺到六百多像素，而它们的内容只有十来个字。 -->
+        <div class="measure mt-3 grid gap-3 sm:grid-cols-2">
           <!-- 参与资格：**每期活动自己的设定**，不是全局开关。「谁都能抽」的
                拉新活动和「取过件的才能抽」的回馈活动可以轮流开，多期并存之后
                这两种活动同时挂着也说得清。选了之后学生端副标题也跟着变
-               （后端把 audience 一起发给学生端）。 -->
+               （后端把 audience 一起发给学生端）。
+               两种资格各是什么口径排成规格行，**两种都常驻**（原先只解释选中的那一种）：
+               选之前就该看得见另一种说的是什么。 -->
           <NFormItem label="谁可以参与" :show-feedback="false" class="sm:col-span-2">
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div class="flex w-full flex-col gap-2.5">
               <NRadioGroup
                 v-model:value="form.audience"
                 size="small"
@@ -483,11 +502,18 @@ onMounted(load)
                 <NRadioButton value="pickup">近 30 天取件成功</NRadioButton>
                 <NRadioButton value="all">所有人可参与</NRadioButton>
               </NRadioGroup>
-              <span class="text-xs text-ink-3">
-                {{ form.audience === 'all'
-                  ? '登录账号都能参与，不校验订单'
-                  : '近 30 天内下过单、且这一单已取件成功才能参与' }}
-              </span>
+              <div class="flex flex-col gap-2">
+                <div class="field field--cn">
+                  <span class="field__k">近 30 天取件成功</span>
+                  <span class="field__lead" />
+                  <span class="field__v">近 30 天内下过单、且这一单已取件成功才能参与</span>
+                </div>
+                <div class="field field--cn">
+                  <span class="field__k">所有人可参与</span>
+                  <span class="field__lead" />
+                  <span class="field__v">登录账号都能参与，不校验订单</span>
+                </div>
+              </div>
             </div>
           </NFormItem>
           <NFormItem label="开奖时间" :show-feedback="false">
@@ -516,10 +542,12 @@ onMounted(load)
 
         <!-- 奖品档位：一期可以有多档（一等奖 + 安慰奖）。顺序就是开奖顺序，
              抽中的人不会进下一档的池子 —— 一人一期至多中一个奖（口径在后端）。 -->
-        <div class="mt-1 border-t pt-3" style="border-color: var(--border)">
+        <div class="measure mt-1 border-t pt-3" style="border-color: var(--border)">
           <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <p class="text-sm font-bold">奖品档位 · {{ form.prizes.length }}</p>
-            <span class="readout">按顺序开奖 · 一人至多中一个</span>
+            <!-- 这一行是中文：走 .tech-label--cn（13px、标题字族、不加字距），不套 .readout ——
+                 等宽加字距是给拉丁读数准备的，12px 也低于中文小标签的下限。 -->
+            <span class="tech-label text-ink-3 tech-label--cn text-xs">按顺序开奖 · 一人至多中一个</span>
           </div>
 
           <ul class="mt-2 flex flex-col gap-2">
@@ -566,11 +594,12 @@ onMounted(load)
                     <template #icon><ImageUp :size="13" /></template>
                     {{ draft.image_version ? '换图' : '上传图' }}
                   </NButton>
-                  <span v-else class="readout pb-1.5 text-ink-3">建好后再传图</span>
+                  <span v-else class="tech-label pb-1.5 text-ink-3 tech-label--cn text-xs">建好后再传图</span>
                   <NButton
                     size="tiny"
                     quaternary
                     :disabled="saving || form.prizes.length <= 1"
+                    :title="form.prizes.length <= 1 && !saving ? '至少要留一个奖品' : undefined"
                     :aria-label="`删除第 ${index + 1} 个奖品`"
                     @click="removePrize(index)"
                   >
@@ -594,6 +623,7 @@ onMounted(load)
             quaternary
             class="mt-2"
             :disabled="saving || form.prizes.length >= PRIZES_MAX"
+            :title="form.prizes.length >= PRIZES_MAX && !saving ? `一期最多 ${PRIZES_MAX} 个奖品` : undefined"
             @click="addPrize"
           >
             <template #icon><Plus :size="14" /></template>
@@ -601,8 +631,9 @@ onMounted(load)
           </NButton>
         </div>
 
-        <div class="mt-3 flex flex-wrap gap-2">
-          <NButton :loading="saving" @click="save">
+        <div class="measure mt-3 flex flex-wrap gap-2">
+          <!-- 这一屏唯一的主按钮：建一期 / 改进行中的那一期，就是这一页的主推进动作。 -->
+          <NButton type="primary" class="!font-bold" :loading="saving" @click="save">
             <template #icon><Plus v-if="!editingId" :size="15" /><Pencil v-else :size="15" /></template>
             {{ editingId ? '保存修改' : '创建' }}
           </NButton>
@@ -613,10 +644,13 @@ onMounted(load)
       </section>
 
       <!-- 活动列表：在架那期排最前，历史跟在后面。点一行，下面出参与名单。 -->
-      <section class="panel panel-raised mb-4 p-4 sm:p-5">
+      <section ref="listPanel" class="panel panel-raised mb-4 p-4 sm:p-5">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 class="font-heading text-base font-bold">活动记录</h2>
-          <span class="readout">{{ items.length }} 期</span>
+          <!-- 「几期」是裸的量：滚动读数 —— 新建一期之后数字摆过去。 -->
+          <span class="tech-label text-ink-3 tech-label--cn text-xs">
+            <RollReadout :value="items.length" /> 期
+          </span>
         </div>
 
         <Transition
@@ -632,17 +666,19 @@ onMounted(load)
         </div>
 
         <div v-else key="populated" class="mt-3 overflow-x-auto">
+          <!-- 两张表的表头都挂 .ink-head（与 NDataTable 的表头是同一块墨）；
+               th 上不再挂 text-ink-*：那是给浅底调的，墨面表头的字色由 .ink-head 给。 -->
           <table class="w-full min-w-140 text-sm">
-            <thead>
-              <tr class="border-b text-left" style="border-color: var(--border)">
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">状态</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">奖品</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">份数</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">资格</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">参与</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">中奖</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">结余</th>
-                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">开奖时刻</th>
+            <thead class="ink-head">
+              <tr class="text-left">
+                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">状态</th>
+                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">奖品</th>
+                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">份数</th>
+                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">资格</th>
+                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">参与</th>
+                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">中奖</th>
+                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">结余</th>
+                <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">开奖时刻</th>
                 <th class="px-2 py-2"></th>
               </tr>
             </thead>
@@ -667,8 +703,13 @@ onMounted(load)
                      档数比全名更有用；具体哪几档点进详情看。 -->
                 <td class="px-2 py-2">
                   {{ item.headline }}
-                  <span v-if="item.prize_count > 1" class="readout ml-1.5">等 {{ item.prize_count }} 档</span>
-                  <span v-if="item.prizes.some((prize) => prize.has_image)" class="readout ml-1.5">图</span>
+                  <span v-if="item.prize_count > 1" class="tech-label ml-1.5 text-ink-3 tech-label--cn text-xs">
+                    等 {{ item.prize_count }} 档
+                  </span>
+                  <span
+                    v-if="item.prizes.some((prize) => prize.has_image)"
+                    class="tech-label ml-1.5 text-ink-3 tech-label--cn text-xs"
+                  >图</span>
                 </td>
                 <td class="tnum px-2 py-2">
                   {{ item.prizes.reduce((sum, prize) => sum + prize.prize_quantity, 0) }}
@@ -716,7 +757,10 @@ onMounted(load)
             <template #icon><Trash2 :size="14" /></template>
             删除
           </NButton>
-          <span v-if="editablePrizes.length" class="readout">
+          <span
+            v-if="editablePrizes.length"
+            class="tech-label text-ink-3 tech-label--cn text-xs"
+          >
             换图：点奖品行里的按钮
           </span>
           <input
@@ -733,9 +777,12 @@ onMounted(load)
       <section class="panel panel-raised mb-4 p-4 sm:p-5">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 class="font-heading text-base font-bold">参与名单</h2>
-          <span v-if="detail" class="readout">
-            #{{ detail.id }} · {{ detail.participant_count }} 人
-            <template v-if="detail.status !== 'open'"> · 中奖 {{ detail.winner_count }}</template>
+          <!-- 人数与中奖数是裸的量：滚动读数 —— 开奖那一刻「中奖」从零摆上来。 -->
+          <span v-if="detail" class="tech-label text-ink-3 tech-label--cn text-xs">
+            #{{ detail.id }} · <RollReadout :value="detail.participant_count" /> 人
+            <template v-if="detail.status !== 'open'">
+              · 中奖 <RollReadout :value="detail.winner_count" />
+            </template>
           </span>
         </div>
 
@@ -778,23 +825,26 @@ onMounted(load)
           </div>
           <div v-else :key="`entries-${detail.id}`" class="mt-3 overflow-x-auto">
             <table class="w-full min-w-200 text-sm">
-              <thead>
-                <tr class="border-b text-left" style="border-color: var(--border)">
-                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">昵称</th>
-                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">姓名</th>
-                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">学号</th>
-                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">宿舍</th>
-                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">QQ</th>
-                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">参与时刻</th>
-                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">中的奖品</th>
-                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold text-ink-3">邮件</th>
+              <thead class="ink-head">
+                <tr class="text-left">
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">昵称</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">姓名</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">学号</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">宿舍</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">QQ</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">参与时刻</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">中的奖品</th>
+                  <th class="tech-label tech-label--cn px-2 py-2 text-xs font-bold">邮件</th>
                 </tr>
               </thead>
-              <tbody>
+              <!-- 名单逐行入场（.motion-stagger）：点开一期，名字一行行落下来，而不是整表糊上来。
+                   中奖那一行的琥珀底带一段颜色过渡：开奖之后名单原地重取，行还是那些行，
+                   底色是从「没中」淡到「中了」的，不是闪一下换一张表。 -->
+              <tbody class="motion-stagger">
                 <tr
                   v-for="entry in detail.entries"
                   :key="entry.user_id"
-                  class="border-b"
+                  class="border-b transition-colors duration-[var(--motion-dur-slow)] motion-reduce:transition-none"
                   style="border-color: var(--border-subtle)"
                   :style="entry.is_winner ? 'background-color: var(--accent-tint-soft)' : undefined"
                 >
@@ -817,9 +867,16 @@ onMounted(load)
                 </tr>
               </tbody>
             </table>
-            <p v-if="detail.status === 'drawn' || detail.status === 'archived'" class="mt-2 text-xs text-ink-3">
-              「无邮箱 / 发送失败」的，按名单上的 QQ 手动说一声。
-            </p>
+            <!-- 脚注走「键 ···· 值」：说的是「哪种情况、怎么处理」。收在度量里，
+                 不跟着整张表铺满 —— 否则一行字要横跨一千多像素才读得完。 -->
+            <div
+              v-if="detail.status === 'drawn' || detail.status === 'archived'"
+              class="field field--cn measure mt-2"
+            >
+              <span class="field__k">「无邮箱 / 发送失败」的</span>
+              <span class="field__lead" />
+              <span class="field__v">按名单上的 QQ 手动说一声</span>
+            </div>
           </div>
         </Transition>
       </section>

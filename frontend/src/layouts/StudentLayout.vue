@@ -4,7 +4,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ClipboardList, LayoutDashboard, MessageSquare, TrendingUp, Upload } from '@lucide/vue'
 import { NAlert } from 'naive-ui'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import DecorStrip from '@/components/DecorStrip.vue'
 import MainChrome from '@/components/MainChrome.vue'
 import AnnouncementBar from '@/components/AnnouncementBar.vue'
 import BrandMark from '@/components/BrandMark.vue'
@@ -164,25 +163,30 @@ onMounted(() => {
 <template>
   <!-- 安全区：viewport-fit=cover 之下页面会铺到刘海/圆角/home 指示条底下，
        所以顶部与左右两边的内边距交给环境变量。底部标签栏那条在它自己身上。
-       data-shell：只有这一端的窄屏有固定底栏，所以「页面底下那一角要留给谁」是按外壳
-       分的（见 base.css 的 .watermark）。 -->
+       data-shell：外壳级的取值挂在这一层 —— 「页面底下那一角要留给谁」按外壳分
+       （见 base.css 的 .watermark）；标准栏宽与横向留白也从这儿读（顶栏、公告条、
+       内容区共用同一组，左右边缘才落在同一条线上）。学生端的标准内容栏比管理端窄：
+       这一端是表单与列表，页宽本身也收着。 -->
   <div
     class="flex min-h-full flex-col"
     data-shell="student"
     style="
+      --shell-column: 68rem;
       padding-left: env(safe-area-inset-left);
       padding-right: env(safe-area-inset-right);
     "
   >
     <header
-      class="sticky top-0 z-20 border-b"
+      class="shell-gutter sticky top-0 z-20 border-b"
       style="
         background-color: color-mix(in srgb, var(--background) 96%, transparent);
         border-color: var(--border);
         padding-top: env(safe-area-inset-top);
       "
     >
-      <div ref="headerRow" class="mx-auto flex h-14 max-w-6xl items-center gap-3 px-3 sm:h-16 sm:px-5">
+      <!-- 栏宽读 .shell-column：与下面内容区的左右边缘落在同一条线上
+           （原先顶栏的内边距比内容区小，品牌比页头靠左 12px）。 -->
+      <div ref="headerRow" class="shell-column flex h-14 items-center gap-3 sm:h-16">
         <BrandMark />
         <!-- 抽奖徽标：有在架活动才出现（hint.active 由服务端说了算，见 lotteryApi.hint）。
              多期并存时后面缀期数（「抽奖 · 2」）—— 学生要知道自己有两期可以看，
@@ -195,8 +199,8 @@ onMounted(() => {
           to="/lottery"
           class="tech-label tech-label--cn inline-flex shrink-0 items-center gap-1 border px-2 py-1 text-xs font-bold no-underline transition-colors duration-[var(--motion-dur-fast)]"
           :style="{
-            borderColor: 'var(--accent-tint-border)',
-            backgroundColor: 'var(--accent-tint-soft)',
+            borderColor: 'var(--accent-text)',
+            backgroundColor: 'var(--accent-tint-soft-solid)',
             color: 'var(--accent-text)',
           }"
           :aria-label="lotteryHint.status === 'drawn' ? '查看开奖结果' : '参与抽奖'"
@@ -246,24 +250,30 @@ onMounted(() => {
       leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
       leave-to-class="opacity-0 -translate-y-1"
     >
-      <div v-if="showQqReminder" class="mx-auto w-full max-w-6xl px-3 pt-3 sm:px-5 sm:pt-4">
-        <NAlert type="warning" :bordered="false" closable @close="dismissQqReminder">
-          账号未填 QQ 号 · 取件提醒无法送达；补充 QQ 后，其他资料才能保存。
-          <RouterLink
-            :to="{ name: 'student-settings' }"
-            class="ml-1 font-semibold underline underline-offset-2"
-            style="color: var(--warn)"
-          >
-            前往设置补充
-          </RouterLink>
-        </NAlert>
+      <div v-if="showQqReminder" class="shell-gutter w-full pt-3 sm:pt-4">
+        <div class="shell-column">
+          <NAlert type="warning" :bordered="false" closable @close="dismissQqReminder">
+            账号未填 QQ 号 · 取件提醒无法送达；补充 QQ 后，其他资料才能保存。
+            <!-- 这六个字不许在中间断开：窄屏上提示文字长，链接正好跨过行尾时会被折成
+                 「前 / 往设置补充」。整条当作一个不可分割的单位，放不下就整条换到下一行。 -->
+            <RouterLink
+              :to="{ name: 'student-settings' }"
+              class="ml-1 font-semibold whitespace-nowrap underline underline-offset-2"
+              style="color: var(--warn)"
+            >
+              前往设置补充
+            </RouterLink>
+          </NAlert>
+        </div>
       </div>
     </Transition>
 
     <!-- min-w-0 不能省：main 是 flex 子项，默认的 min-width:auto 会让它被内部
-         min-content 顶宽（窄屏下表现为整页多出 24px 横向滚动），必须显式允许收缩。 -->
+         min-content 顶宽（窄屏下表现为整页多出 24px 横向滚动），必须显式允许收缩。
+         横向留白读 .shell-gutter（与顶栏、公告条同一组）；栏宽由外层的 max-w 与
+         内层的 .shell-column 两道一起定，页面不要再套自己的居中容器。 -->
     <main
-      class="sheet relative mx-auto w-full min-w-0 max-w-6xl flex-1 overflow-x-clip px-4 pt-6 sm:px-8 sm:pt-10"
+      class="sheet shell-gutter relative mx-auto w-full min-w-0 max-w-[calc(var(--shell-column)_+_4rem)] flex-1 overflow-x-clip pt-6 sm:pt-10"
       :class="showTopNav ? 'pb-14' : 'pb-24'"
     >
       <!-- 装饰四件套（括角/竖刻度/读数沟/幽灵字）见 MainChrome.vue。 -->
@@ -277,24 +287,24 @@ onMounted(() => {
            当时只摘了管理端这一侧，学生端是分支合并时漏掉的。
            视差只留给**空壳装饰件**（括角 / 竖刻度 / 读数沟 / 水印 / 网格层）。
            要在这一层加回视差之前，先问一句「这里面有没有会重排或重绘的东西」。 -->
-      <div>
-        <RouterView v-slot="{ Component }">
-          <RouteTransition :transition-key="currentPath" profile="inline">
-            <component :is="Component" />
-          </RouteTransition>
-        </RouterView>
+      <div class="shell-column">
+        <div>
+          <RouterView v-slot="{ Component }">
+            <RouteTransition :transition-key="currentPath" profile="inline">
+              <component :is="Component" />
+            </RouteTransition>
+          </RouterView>
+        </div>
+        <!-- 页脚带：状态读数与印刷标记并在一条墨面上（两端外壳共用同一件）。 -->
+        <SheetFooter :page-no="pageNo" />
       </div>
-      <SheetFooter :page-no="pageNo" />
-      <!-- 装饰条：危险斜纹块 + 半调网点 + 括角坐标框 + 版号读数。
-           放在文档流末尾，所以永远不会压到内容上。 -->
-      <DecorStrip :code="route.meta.code" />
 
       <!-- 左下角的斜切色块：四角里唯一"没有功能"的一角，用一块平行四边形压住空处。
            它贴在左下、尺寸很小，且不载任何文字，所以不碰"纹理压文字"那条红线。 -->
       <span
         class="cut pointer-events-none absolute bottom-6 left-0 h-3.5 w-10 bg-[var(--accent-tint)]"
         data-parallax
-style="--depth: 6px"
+        style="--depth: 6px"
         aria-hidden="true"
       />
     </main>

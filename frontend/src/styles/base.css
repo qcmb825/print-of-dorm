@@ -103,21 +103,25 @@
   ::-webkit-scrollbar-track {
     background: transparent;
   }
+  /* 滑块的墨色取 45% / 58% 两档而不是直接读 --border：--border 现在是一条有分量的硬线，
+     拿它当滑块的静止色，一条 10px 宽的深灰会压过它旁边所有内容。
+     悬停要比静止更深（原先反着：悬停反而更浅）。 */
   ::-webkit-scrollbar-thumb {
-    background: var(--border);
+    background: var(--text-quaternary);
     border: 2px solid transparent;
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--text-quaternary);
+    background: var(--border);
     background-clip: content-box;
   }
 
-  /* 焦点轮廓走 --accent-text，不走 --primary：后者是琥珀 #f5a800，压在暖纸底上只有
-     1.81:1 —— 键盘用户会看不到焦点在哪。--accent-text 在同底上是 6.68:1。
-     这属于 WCAG 2.4.11（非文本对比度 ≥3:1），换了颜色就要重新量。 */
+  /* 焦点轮廓走 --accent-text，不走 --primary：后者是琥珀 #f5a800，
+     压在暖纸底上只有 1.81:1 —— 键盘用户会看不到焦点在哪。--accent-text 在同底上过 AA。
+     这属于 WCAG 2.4.11（非文本对比度 ≥3:1），换了颜色就要重新量。
+     --focus-ink 由墨面（.ink-plate）就地换成琥珀：古铜压墨只有约 2.4:1。 */
   :focus-visible {
-    outline: 2px solid var(--accent-text);
+    outline: 2px solid var(--focus-ink, var(--accent-text));
     outline-offset: 2px;
   }
 
@@ -135,21 +139,45 @@
 }
 
 @layer utilities {
-  /* 磨砂面板：参考站的 glass-panel，用细边框而非阴影来分层 */
-  /* 区块（.panel）：**去掉卡片外壳**。
+  /* 区块（.panel）：一块**不透明的白面 + 一圈硬线**。
    *
-   * 这套语言不用「圆角卡片 + 投影」分区，用**编号 + 分隔线 + 留白**：一个区块以一条
-   * 贯穿的 1px 细线开头，边界交给排版而不是框（实测鹰角官网主 CSS 里 box-shadow
-   * 只出现一次、border-radius:0 出现四次）。全站 47 处 .panel 靠改这一处一起换掉，
-   * 不必逐个文件动。
+   * 两件事是同一个原因（2026-12）：右下角那枚固定定位的幽灵字会从面板底下透上来，
+   * 压在要读准的数字上（设置页的表单、指标格都中过）。承载数据的面必须是实底，
+   * 幽灵字只从空白处透出来。
+   * 而面一变成实底，边界就必须看得见 —— 不然幽灵字会在一条看不见的边上被齐齐切断，
+   * 读成渲染坏了。原先这里只有顶上一条沙色发丝线（压在纸底上约 1.35:1），
+   * 等于没有边界，所以四面都给线。
    *
-   * 保留 position: relative 是给装饰层的绝对定位留宿主。 */
+   * 仍然不用圆角与投影（实测鹰角官网主 CSS 里 box-shadow 只出现一次）：
+   * 面与面之间靠「白面压在纸上」的一步色差和这圈线分开。
+   *
+   * 两档线的分工：.panel 是「分隔」的线（--border）；.panel-raised 是「物」的框
+   * （--border-strong）—— 指标格、表单块这类要被当成一件东西读的区块用后者。
+   * 全站几十处 .panel 靠改这一处一起换掉，不必逐个文件动。
+   *
+   * ⚠️ 调用处不要再给 .panel 另写 border-color：那会把四面一起换掉。
+   * 要一块「被强调的面」用下面的 .panel--accent，别用淡琥珀描边 —— 那个颜色压不住一条边界；
+   * 只想把框加硬、面不变，用 .panel--framed。 */
   .panel {
     position: relative;
-    background: none;
-    border: 0;
-    border-top: 1px solid var(--border);
+    background: var(--card);
+    border: 1px solid var(--border);
     border-radius: 0;
+  }
+
+  /* 只换框、不换面：白面不动，框提到墨线的最高档 —— 「这一块是一件东西，但不需要你注意」
+   * （放表格的面板、要当成一个整体来读的一组设置）。
+   * 与 .panel-raised 是同一副框：那一支给重复网格里的数据格，这一支给区块 ——
+   * 两支并存是因为调用处读类名时要能认出自己点的是哪一种，不是因为它们长得不同。 */
+  .panel--framed {
+    border-color: var(--border-strong);
+  }
+
+  /* 被强调的区块：淡琥珀面 + 整圈古铜框 —— 「这一块是刚出来的东西」（回执、当前步骤）。
+   * 一页至多一块；底是实底的（理由同 .panel）。 */
+  .panel--accent {
+    background: var(--accent-tint-soft-solid);
+    border-color: var(--accent-text);
   }
 
   /* 登录卡：斜切两角（右上 / 左下）—— 整套语言里最大胆的一次 clip-path，
@@ -158,18 +186,25 @@
      不会被切到；::after 那条双色亮线在裁切区内，位置不受影响。 */
   .login-card {
     /* 实底白卡 + 1px 墨线框：下面垫着一张旋转的琥珀衬板（.login-card__sheet），
-       卡必须是「一张纸」才读得出叠印 —— 全站只有这一张卡用墨线框，那是
-       「凭证」该有的硬度。 */
+       卡必须是「一张纸」才读得出叠印。 */
     background: var(--surface-overlay);
     border: 1px solid var(--foreground);
     clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px));
   }
 
-  /* 琥珀衬板：与卡同形同大，旋转 1.8° 错开 —— 印刷叠位的「另一版」。
-     叠印要成立，两层必须有同样的裁切（同一个 clip-path）与明显的错位。 */
+  /* 琥珀衬板：卡的「另一版」—— 同一个裁切，旋转 1.8° 错开（印刷叠位的错位感）。
+   *
+   * 贴着卡的**底部**，最高只到一张登录卡的高度，不再与卡同高。
+   * 起因：注册页的卡比登录卡高出一大截，同高的衬板旋转之后只在右缘露出一条
+   * 上宽下窄、一直通到屏幕外的琥珀带 —— 读成一根柱子，不再是「另一张纸」。
+   * 叠印要成立，得看见那一版的**角**；衬板短于卡，它的右上角才会从卡的右缘露出来。
+   * 登录卡（矮）够不到限高，看上去和原先同高时一模一样。 */
   .login-card__sheet {
     position: absolute;
-    inset: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: min(100%, 560px);
     background: var(--primary);
     clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px));
     transform: rotate(1.8deg) translate(10px, 12px);
@@ -201,14 +236,158 @@
     }
   }
 
-  /* 数据单元（.panel-raised）：**保留一圈细描边**，但同样无底色、无圆角、无投影。
-   *
-   * 与 .panel 分开是因为角色不同 —— 它是重复网格里的一个格（指标卡、学生端汇总格）。
-   * 去掉框之后相邻格子会连成一片数字，可读性反而下降。给框不给底，正是这套语言的做法：
-   * 用描边分层、不用色块。 */
+  /* ══ 登录页左栏标题（随机问候）════════════════════════════════════
+   * 两行：前段一行、猫叫收尾一行。断行是语义的，不交给宽度 —— 为什么、以及字号凭什么
+   * 取 4xl，写在 LoginView 的 GREETINGS 上方。这里只管两件事：
+   *   · 前段不许在字与字之间折（keep-all）。允许的折点只有一种：标点之后，
+   *     由模板里的 <wbr> 给出。没有标点的句子因此永远不会折，有标点的长句折在标点后。
+   *   · 容器按内容收宽：琥珀梁挂在第二行上、随这一行的宽度走，不会比它托着的内容长出一大截。 */
+  .login-title {
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .login-title__front {
+    word-break: keep-all;
+  }
+
+  /* 第二行的梁比页头那一道厚。页头的梁骑在巨题的脚下，只占一行高的三分之一；
+   * 这里的第二行除了猫叫还载着一行小字（服务流程），梁得把那行字整行托住 ——
+   * 字比梁高的话，字的上半截露在纸面上，读成「字压着一条线」，不是「字骑在梁上」。 */
+  .login-title__signoff .title-beam {
+    height: 0.7em;
+  }
+
+  /* 骑在梁上的那行小字：
+   *   · 颜色取 primary-foreground（琥珀面上承载内容的那一支）：淡一级的墨压在琥珀上到不了小字的对比度；
+   *   · 字族、字重、字距、行高都不跟着标题走 —— 落差即层级；
+   *   · 下内边距把它对到梁的竖向中线上：它与猫叫是底对齐的，而大字的基线比梁的下缘高出一截；
+   *   · 不折行：它和猫叫加起来仍窄于左栏，量错了的表现应该是溢出（一眼看得出），不是悄悄折成两行。 */
+  .login-title__lead {
+    padding-bottom: 8px;
+    color: var(--primary-foreground);
+    font-family: var(--stack-body);
+    font-size: var(--text-base);
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 24px;
+    white-space: nowrap;
+  }
+
+  /* 彩蛋条（整句只有「喵~」）的第二行没有猫叫，小字从梁的左端直接起头。
+     梁的左端是斜的，贴边的小字上半截会露到梁外面，所以给它让出一段起头。 */
+  .login-title__lead--solo {
+    padding-left: 40px;
+  }
+
+  /* ══ 登录页页脚块 ══════════════════════════════════════════════════
+   * 登录页的三种状态（手机首屏、手机表单、桌面右栏）用**同一块**页脚，由断点与当前状态
+   * 决定哪几行出现：
+   *   · 「学生自建 · 非官方」—— 桌面左栏自己有一块身份提示，所以这一行只在左栏不可见的窄屏出现：
+   *     同一句话说两遍读起来像在辩解；但它必须在所有屏宽都读得到。
+   *   · 分享（复制链接）—— 同理只在窄屏出现，桌面的那一颗在左栏的身份提示里。
+   *     窄屏上它是一整行按钮，不嵌在句子中间：嵌在句子里会把句子断成「欢迎帮 / 忙宣传 复制链接」。
+   *   · 开通规则与「名单外学号」入口 —— 表单在场时才有意义，手机首屏不出现。
+   *   · 刻度与站名 —— 窄屏的收尾；桌面左栏底部已经有一份站名。
+   * 一律靠左：这一页的每一栏都是左对齐的，原先居中的三行是全页唯一的例外。
+   * 与卡的间距从**琥珀衬板的下缘**往下量，而不是从卡的下缘：衬板从卡底下探出来一截，
+   * 卡下缘到第一行字只有十几个像素的话，字就贴在衬板上（两档间距见模板上的 .login-colophon）。 */
+  .login-colophon {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* 这一组显不显示由模板上的工具类决定（手机首屏不出、表单在场才出），
+     所以这里**不写 display** —— 写了就会盖掉那两个类（同层级、同特异度，后写的赢）。 */
+  .login-colophon__notes {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  /* 「//」起头：这一页给批注的统一记号（眉题的编号、手机首屏的问候行用的是同一个）。
+     一行是事实、一行是入口，记号相同、颜色分开：入口走古铜。 */
+  .login-colophon__note,
+  .login-colophon__action {
+    margin: 0;
+    font-size: var(--text-xs);
+    line-height: 20px;
+    text-align: left;
+  }
+
+  .login-colophon__note {
+    color: var(--text-tertiary);
+    /* 窄屏上会折成两行：让两行长短接近，别把最后两个字单独甩到第二行。 */
+    text-wrap: balance;
+  }
+
+  .login-colophon__note::before,
+  .login-colophon__action::before {
+    font-family: var(--stack-mono);
+    content: '//';
+  }
+
+  .login-colophon__note::before {
+    margin-right: 8px;
+  }
+
+  .login-colophon__action {
+    display: inline-flex;
+    min-height: 28px;
+    align-items: center;
+    gap: 6px;
+    /* 左内边距把可点范围向左扩到栏的边缘，再用负外边距把记号拉回原位：看得见的左缘不动，
+       点得着的面积变大。 */
+    margin-left: -8px;
+    padding: 0 8px;
+    color: var(--accent-text);
+    font-weight: 700;
+  }
+
+  .login-colophon__action::before {
+    margin-right: 2px;
+  }
+
+  .login-colophon__action:hover {
+    color: var(--text-secondary);
+  }
+
+  /* ══ 图纸的上下两条边带（登录页）═══════════════════════════════════
+   * 不画在铺满整页的那张图里（BlueprintSheet.vue），而是挂在内容区的上缘与下缘：
+   * 那张图按整页高度缩放，页一高（注册页签）刻度就变，写死在图里的线迟早压进内容 ——
+   * 页脚的一行字压在地形剖面的点划线上，就是这么来的。挂在内容上，间距才不随页高变。
+   * 左右两条边带仍在那张图里：它们只在页边，内容再长也碰不到。
+   * 显示与否跟着图纸的断点走（模板上挂了 hidden xl:block）。 */
+  .login-margin {
+    position: absolute;
+    right: -24px;
+    left: -24px;
+    pointer-events: none;
+  }
+
+  /* 上面一条是图廓线（点划线，三处刻度指向内容区的左缘、中点、右缘）；
+     下面一条是地形剖面（图幅中线 + 地表线 + 钻孔柱状 + 基线）。
+     两条离内容多远，要与 .login-shell 在这一档的上下内边距一起看：
+     内容撑满一屏时，上边带上面只剩「上内边距 − 20px」，下边带下面只剩「下内边距 − 76px」，
+     而它们与图框之间还得留出一截 —— 图框贴着视口四边，不随内容走。 */
+  .login-margin--top {
+    top: -20px;
+    height: 8px;
+  }
+
+  .login-margin--bottom {
+    top: calc(100% + 12px);
+    height: 64px;
+  }
+
+  /* 数据单元（.panel-raised）：重复网格里的一个格（指标卡、表单块、设置页的分区）。
+   * 与 .panel 分开是因为角色不同 —— 它要被读成「一件东西」，所以框用墨线的最高档，
+   * 比它所在的区块再硬一格。相邻格子若没有框会连成一片数字。
+   * 底与 .panel 同为不透明的白面（理由见上）。 */
   .panel-raised {
-    background: none;
-    border: 1px solid var(--border);
+    background: var(--card);
+    border: 1px solid var(--border-strong);
     transition: border-color var(--motion-dur-fast) ease;
   }
 
@@ -240,8 +419,11 @@
     border-right: 1px solid var(--border-subtle);
     content: '';
   }
+  /* 悬停 / 强调格的框走 accent-text（古铜）：框是一条线，线状用途一律古铜，不走琥珀。
+     底必须是**实底**的淡琥珀 —— 半透明的那支会把卡面的白一起换掉，
+     幽灵字又从底下透回来。 */
   .stat-card:hover {
-    border-color: var(--accent-tint-border);
+    border-color: var(--accent-text);
   }
   .stat-card__value {
     transition:
@@ -251,15 +433,15 @@
   .stat-card:hover .stat-card__value {
     transform: translateX(2px);
   }
-  /* 强调格：琥珀淡底 + 古铜描边 —— 一页只允许少数几枚 */
+  /* 强调格：淡琥珀面 + 古铜框 —— 一页只允许少数几枚 */
   .stat-card--accent {
-    background: var(--accent-tint-soft);
-    border-color: var(--accent-tint-border);
+    background: var(--accent-tint-soft-solid);
+    border-color: var(--accent-text);
   }
   .stat-card--accent::before {
     background-image: repeating-linear-gradient(
       to bottom,
-      var(--accent-tint-border) 0 1px,
+      var(--accent-text) 0 1px,
       transparent 1px 8px
     );
   }
@@ -267,10 +449,93 @@
   /* （原 .page-code 挂牌已并入 .title-slab：编号不再有自己的色块，
    *  它住在标题琥珀版的全高段里 —— 见上方 .title-slab / .page-code-text。） */
 
-  @media (hover: hover) {
-    .panel-raised:hover {
-      border-color: var(--accent-tint-border);
+  /* 悬停换框只给仪表卡（它本来就带「数字挪 2px」的那一下，框是同一个回应的另一半）。
+     不再给所有 .panel-raised 悬停换框：设置页那些整块的表单区也是 .panel-raised，
+     鼠标扫过去整圈边框变色，读起来像「这块可以点」—— 而它不能。
+     （原先也换，只是那时换成的淡琥珀描边几乎看不见，没人把它当成一个效果。） */
+
+  /* ══ 墨面（留黑）═══════════════════════════════════════════════════
+   * 亮色界面里的墨色块底。它不是暗色模式（界面锁定亮色），是「黑是框架、白是数据」
+   * 里的那个黑 —— 只给**结构性位置**：表头、页脚带、侧栏封条。这三处由外壳自己
+   * 做掉（theme/naive.ts 的 DataTable、SheetFooter、StaffLayout），页面不用管。
+   * 页面里最多再放一块，给这一页唯一的主读数（例如订单详情的取件码）。
+   *
+   * 为什么不多放：墨块一多，黑就不再是框架，页面读成「到处是洞」。
+   *
+   * position: relative 不是为了定位：幽灵字是定位元素，画在所有**不定位**的块背景
+   * 之上 —— 墨块不定位的话，那一枚琥珀大字会淡淡地压在墨面上。定位之后它在文档流里
+   * 排在幽灵字之后，才盖得住。
+   * 挂上这个类，块内的读数、刻度、光标、斜纹会就地换成浅色 / 琥珀 ——
+   *   --annotate-ink   .readout / .field 的键 → 墨面上的读数色
+   *   --tick-color     .ticks / .vticks 的刻度
+   *   --scan-ink       .caret / .status-led → 琥珀（古铜压墨只有约 2.4:1，等于没有）
+   *   --hazard-ink     .hazard 斜纹 → 琥珀
+   *   --focus-ink      键盘焦点环 → 琥珀（同上）
+   *   --bracket-ink    .bracket / .bracket-lg 的括角 → 墨面上的读数色
+   * 所以墨块里照常写这些类即可；**不要**在墨块里用 text-ink-* / text-accent-text，
+   * 那几支是给浅底调的，压在墨上要么消失、要么读错。 */
+  .ink-plate {
+    --annotate-ink: var(--on-ink-muted);
+    --field-value-ink: var(--on-ink);
+    --tick-color: var(--on-ink-muted);
+    --scan-ink: var(--primary);
+    --hazard-ink: var(--primary);
+    --focus-ink: var(--primary);
+    --bracket-ink: var(--on-ink-muted);
+    position: relative;
+    background-color: var(--surface-ink);
+    color: var(--on-ink);
+  }
+
+  /* 手写表格的墨面表头：页面里自己写 <table> 的那几处，给 <thead> 挂 .ink-head 即可，
+     与 NDataTable 的表头是同一块墨（NDataTable 的表头由主题做掉，不用挂）。
+     只动表头那一行的底色与字色，不动单元格几何。
+     ⚠️ th 上不要再挂 text-ink-* 颜色类：那是给浅底调的，挂了这里就被盖回去了。 */
+  .ink-head th {
+    background-color: var(--surface-ink);
+    color: var(--on-ink);
+  }
+
+  /* ══ 外壳内容栏 ════════════════════════════════════════════════════
+   * 栏宽只有一个来源：外壳（两个布局在根元素上给 --shell-column 取值）。
+   * 页面不要再给自己的内容套一层居中的 max-w —— 姊妹页面各居中在各的宽度里，
+   * 换个导航左缘就横跳。页头、页级动作、列表、表格、看板都直接用满这一栏。 */
+  .shell-column {
+    width: 100%;
+    max-width: var(--shell-column);
+    margin-inline: auto;
+  }
+
+  /* 外壳的横向留白：内容区、公告条、顶栏共用同一组，左右边缘才对得齐
+     （原先三处各写各的：顶栏比内容区靠左 12px，公告条比内容区宽出 36px）。
+     取值按外壳与断点在这里给 —— 管理端宽屏左边多留 8px，是给左缘竖刻度让位。
+     两个断点与 Tailwind 的 sm / lg 对齐（40rem / 64rem），别处不要再用工具类
+     另写一份横向内边距。 */
+  [data-shell] {
+    --shell-gutter-left: 1rem;
+    --shell-gutter-right: 1rem;
+  }
+  @media (min-width: 40rem) {
+    [data-shell] {
+      --shell-gutter-left: 2rem;
+      --shell-gutter-right: 2rem;
     }
+  }
+  @media (min-width: 64rem) {
+    [data-shell='staff'] {
+      --shell-gutter-left: 3rem;
+      --shell-gutter-right: 2.5rem;
+    }
+  }
+  .shell-gutter {
+    padding-left: var(--shell-gutter-left);
+    padding-right: var(--shell-gutter-right);
+  }
+
+  /* 栏内的阅读度量：表单与说明性正文收窄到好读的宽度，但**左对齐**。
+     左缘与页头对齐、右侧留白 —— 空出来的那一块正是幽灵字该待的地方。 */
+  .measure {
+    max-width: var(--measure);
   }
 
   .nav-link {
@@ -278,7 +543,7 @@
     transition:
       color var(--motion-dur-fast) ease,
       background-color var(--motion-dur-fast) ease,
-      transform var(--motion-dur-press) var(--motion-ease-out);
+      transform var(--motion-dur-clamp) var(--motion-ease-clamp);
   }
 
   .nav-link::before {
@@ -359,9 +624,206 @@
     display: none;
   }
 
-  .nav-link:active,
-  .n-button:not(.n-button--disabled):active {
-    transform: scale(0.98);
+  /* ══ 按下与松开：咬合 ═══════════════════════════════════════════════
+   * 按下去是「压进卡榫」—— 位移当场发生，手指落下的那一帧就已经压到底；
+   * 松开是「弹回原位」—— 走咬合曲线，略微过冲再坐实。
+   * 导航项与按钮是同一套手势：它们都是「按下去会发生一件事」的东西。
+   * （按钮那一份在 @layer 之外：Naive 自己给 .n-button 写了 transition，层内规则压不过它。） */
+  .nav-link:active {
+    transform: translateY(1px) scale(0.985);
+    transition-duration: var(--motion-dur-fast), var(--motion-dur-fast), var(--motion-dur-strike);
+  }
+
+  /* 导航应答：点下去的**那一刻**目标项就咬合 —— 路由还没提交，激活类不会亮，
+   * 而「我点的是这一格」需要当场有回音。标记由状态机在导航起手时挂上（data-nav-lock，
+   * 见 composables/route-veil.ts 的 arm），换场走完或导航作废时摘掉。
+   * 底部标签栏的项色是行内样式给的，所以这里必须 !important 才盖得住。 */
+  .nav-link[data-nav-lock] {
+    background-color: var(--muted) !important;
+    color: var(--accent-text) !important;
+    animation: nav-lock-in var(--motion-dur-clamp) var(--motion-ease-clamp);
+  }
+
+  @keyframes nav-lock-in {
+    from {
+      transform: scale(0.94);
+    }
+    to {
+      transform: none;
+    }
+  }
+
+  /* 刀架落位：面板开始滑出、新页露出来的时候，激活指示器外圈亮一下再散开 ——
+     滑块本身是在闸板底下滑到位的，看得见的只有它「落定」的这一下。 */
+  :root[data-veil-phase='in'] .nav-slider {
+    animation: nav-lock-ring var(--motion-dur-clamp) var(--motion-ease-out)
+      var(--motion-dur-route-hold-inline);
+  }
+
+  @keyframes nav-lock-ring {
+    from {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-text) 60%, transparent);
+    }
+    to {
+      box-shadow: 0 0 0 10px transparent;
+    }
+  }
+
+  /* ══ 空态：取景框先咬合，里头的东西再报出来 ═════════════════════════
+   * 括角从各自的角上缩进一点再弹开（与进纸口那副括角同一个动作），
+   * 内容按读的顺序依次抬起。 */
+  .empty-state::before,
+  .empty-state::after {
+    animation: bracket-clamp var(--motion-dur-slow) var(--motion-ease-back);
+  }
+
+  .empty-state > * {
+    animation: asm-rise-in var(--motion-dur-rise) var(--motion-ease-out) both;
+  }
+
+  .empty-state > :nth-child(2) {
+    animation-delay: calc(1 * var(--motion-step));
+  }
+
+  .empty-state > :nth-child(3) {
+    animation-delay: calc(2 * var(--motion-step));
+  }
+
+  .empty-state > :nth-child(4) {
+    animation-delay: calc(3 * var(--motion-step));
+  }
+
+  .empty-state > :nth-child(n + 5) {
+    animation-delay: calc(4 * var(--motion-step));
+  }
+
+  /* ══ 面板上缘的走线（悬停）═════════════════════════════════════════
+   * 指针落在一块面板上，上缘自左向右亮起一段随即淡出的细线 —— 像仪器接通时的那一下自检。
+   * 只在能悬停的指针下发；触屏上 :hover 会粘住不放，那条线就会一直亮着。
+   * 括角的右下角占的是同一个 ::after，两者落在同一块面板上时右下角会消失、左上角多出一截，
+   * 所以带括角的面板不走这条线。 */
+  .panel:not(.bracket, .bracket-lg)::after,
+  .panel-raised:not(.bracket, .bracket-lg)::after {
+    position: absolute;
+    top: -1px;
+    left: 0;
+    width: 44%;
+    height: 2px;
+    background: linear-gradient(90deg, var(--accent-text), transparent);
+    content: '';
+    opacity: 0;
+    pointer-events: none;
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    transition:
+      transform var(--motion-dur-sheen) var(--motion-ease-out),
+      opacity var(--motion-dur-fast) ease;
+  }
+
+  @media (hover: hover) {
+    .panel:not(.bracket, .bracket-lg):hover::after,
+    .panel-raised:not(.bracket, .bracket-lg):hover::after {
+      opacity: 0.9;
+      transform: scaleX(1);
+    }
+  }
+
+  /* ══ 环境遥测：这台机器一直开着 ═════════════════════════════════════
+   * 静止的页面不该是死的。下面几件都是十秒以上的慢循环或一次性的开机动作，
+   * 不需要人去追，只是让画面「有呼吸」。周期离三次每秒的闪阈差着两个数量级。
+   *
+   * ① 等高线：开屏层放行之后描一遍（计曲线与首曲线按次序），之后整张地形极慢地漂移；
+   * ② 坐标格：一道很淡的暖光每隔十几秒横扫一遍 —— 扫描仪走纸的那一下；
+   * ③ 照准环：一根指针在很小的角度里来回照准；
+   * ④ 幽灵字：新页露出来的时候从右下角浮上来（闭锁那一段它先退下去，见 @layer 之后的 decor-drift）。 */
+  .contour-field path[pathLength] {
+    stroke-dasharray: 1;
+  }
+
+  :root[data-boot='ready'] .contour-field path {
+    animation: contour-draw var(--motion-dur-draw) var(--motion-ease-out)
+      calc(var(--path-i, 0) * var(--motion-step-path)) both;
+  }
+
+  .contour-field {
+    animation: terrain-drift var(--motion-dur-terrain) ease-in-out infinite alternate;
+  }
+
+  /* 每条路径的长度归一成 1（pathLength），描线才能按「画了几成」而不是按真实弧长来排。 */
+  @keyframes contour-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes terrain-drift {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(-10px, 6px, 0);
+    }
+  }
+
+  .decor-layer__grid::after {
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--endfield-amber) 9%, transparent) 50%,
+      transparent
+    );
+    background-repeat: no-repeat;
+    background-size: 38% 100%;
+    content: '';
+    pointer-events: none;
+    animation: grid-sweep var(--motion-dur-sweep) linear infinite;
+  }
+
+  @keyframes grid-sweep {
+    from {
+      background-position-x: -60%;
+    }
+    to {
+      background-position-x: 160%;
+    }
+  }
+
+  .decor-layer__needle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 1px;
+    height: 46%;
+    background: linear-gradient(to top, transparent, var(--contour-major));
+    transform-origin: 50% 100%;
+    animation: compass-sighting var(--motion-dur-sighting) ease-in-out infinite alternate;
+  }
+
+  @keyframes compass-sighting {
+    from {
+      transform: translate(-50%, -100%) rotate(-38deg);
+    }
+    to {
+      transform: translate(-50%, -100%) rotate(22deg);
+    }
+  }
+
+  :root[data-veil-phase='in'] .watermark {
+    animation: decor-rise var(--motion-dur-slow) var(--motion-ease-out)
+      var(--motion-dur-route-hold-inline);
+  }
+
+  /* 幽灵字浮上来：从它的角上略微让开的位置归位（不写 fill，理由同上面那一段）。 */
+  @keyframes decor-rise {
+    from {
+      opacity: 0;
+      transform: translate3d(22px, 16px, 0);
+    }
   }
 
   /* 方形图标按钮：外壳上的小动作（亮暗切换、去学生端、抽屉、退出高级视图）。
@@ -645,7 +1107,9 @@
    *      全部 non-scaling-stroke —— 否则"按视口缩放"会把 2px 在大屏拉成 4px）。
    *      单色单线宽那一版被评"线条粗细太一致不好看"。
    *   ③ 笔画**不进内容区**：图纸是一圈"框"，所有笔画留在内容列之外的边带里
-   *      （包络怎么算见 BlueprintSheet.vue 顶部的注释）。所以文字脚下没有图纸的线，
+   *      （包络怎么算见 BlueprintSheet.vue 顶部的注释）。上下两条边带不在这张按整页高度
+   *      缩放的图里，挂在内容的上下缘（.login-margin-*）—— 否则页一高，线就压进内容。
+   *      所以文字脚下没有图纸的线，
    *      "纹理压文字"那条红线在构图层面就不成立，而不只是靠透明度凑对比度。
    *
    * 它替代的是全站那层 48px 工作台网格 —— **一页只能有一套底线**，
@@ -756,7 +1220,7 @@
     background-position: left top;
     background-repeat: repeat-y;
     background-size: 3px 100%, 5px 100%;
-    --tick-color: var(--text-quaternary);
+    --tick-color: var(--border);
   }
 
   /* 斜切色块：平行四边形记号。只做装饰，理由见本节开头第 2 条。 */
@@ -841,8 +1305,8 @@
 
   /* inline-flex 是刻意的：眉题与巨题排在**同一行**（基线对齐），
    * 读作「巨号主体左下角的小注记」—— ignoredone 式的大主体 + 注记构图。
-   * margin-right 是保险：英文页名最长的 [SETTINGS] 在 1440px 下与巨题首字
-   * 只剩不到 10px 间隙，不钉这一下，窄一点的屏就撞字（工单页实测撞过）。 */
+   * margin-right 是眉题与巨题之间唯一的间隙，钉死它，巨题的起点就只由眉题的宽度决定
+   * （而眉题的宽度是定死的，见下面的 .title-eyebrow__en）。 */
   .title-eyebrow {
     display: inline-flex;
     align-items: center;
@@ -867,6 +1331,36 @@
     padding: 3px 7px 2px;
     letter-spacing: 0.08em;
   }
+
+  /* 页名那一段撑到**最长页名**的宽度：眉题与巨题同行，页名每多一个字母，巨题就右移一格，
+   * 各页的巨题因此不在同一条竖线上。撑宽不靠算 —— 模板里放一段写着最长页名的隐形占位
+   * （.title-eyebrow__en-slot），让它与可见的那一行叠在同一个网格格里，格子跟着较宽的那个走。
+   * 不按「字数 × 字宽」算，是因为等宽字体落到每台机器上未必是同一款，算出来的宽度会差出几像素；
+   * 叠一层真字，字体、字距怎么变它都跟着变。最长的页名从路由表里取，见 PageHeader。
+   * 短页名的右侧留白：眉题左对齐、巨题对齐到同一条「制表位」—— 制表位是技术文档的常规排法，
+   * 留白读作间隔，不读作漏排。 */
+  .title-eyebrow__en {
+    display: grid;
+    white-space: nowrap;
+  }
+  .title-eyebrow__en > * {
+    grid-area: 1 / 1;
+  }
+  .title-eyebrow__en-slot {
+    visibility: hidden;
+    user-select: none;
+  }
+
+  /* 窄屏（< 640）：眉题挪到巨题上方，各页的巨题一律从内容区左缘起头。
+   * 同行摆放时手机上放不下「眉题 + 巨题」：页名短的页，巨题被挤到右边；页名长的页，
+   * 巨题折到下一行、回到左缘 —— 同一个站里出现两种起点。手机上巨题需要整行宽度。 */
+  @media (width < 40rem) {
+    .title-eyebrow {
+      display: flex;
+      margin-right: 0;
+      margin-bottom: 10px;
+    }
+  }
   .title-beam {
     position: absolute;
     bottom: 0.02em;
@@ -880,13 +1374,21 @@
     clip-path: polygon(22px 0, 100% 0, calc(100% - 22px) 100%, 0 100%);
   }
 
-  /* 技术读数：等宽大写的极小字，用于「SECTOR 01 / GRID 48」这类装饰读数。 */
+  /* 技术读数：等宽大写的极小字，用于「SECTOR 01 / GRID 48」这类装饰读数。
+   *
+   * 墨色是三级文字色，不再是四级的 45% 墨（约 2.9:1）：那一档读起来像水渍，
+   * 而参考语言里的小号技术字是**清楚的** —— 它靠字族（等宽）、字距、括线记号
+   * 与所在的位置（页边、沟里、页脚）跟正文分开，不靠变淡。读数是标注，
+   * 标注的第一条是要读得出来。
+   *
+   * --annotate-ink 是一个就地开关：读数铺到墨面（.ink-plate）上时，那一块把它换成
+   * 浅色 —— 同一个 .readout 在纸上、在墨上都读得出，不必为墨面另备一套类。 */
   .readout {
     font-family: var(--stack-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--text-quaternary);
+    color: var(--annotate-ink, var(--text-tertiary));
     white-space: nowrap;
   }
 
@@ -928,7 +1430,7 @@
     position: absolute;
     width: var(--bracket-arm, 34px);
     height: var(--bracket-arm, 34px);
-    border: 2px solid var(--accent-text);
+    border: 2px solid var(--bracket-ink, var(--accent-text));
     content: '';
     /* 必须：伪元素默认堆在内容之上，不吃掉这一条会让压在线上的东西点不动 */
     pointer-events: none;
@@ -956,7 +1458,7 @@
 
   /* 右缘读数沟（替代原来的穿孔边）：一条 1px 竖槽 + 一列长短交替的刻度，
      做的是**电子文档的滚动沟 / 代码编辑器的行号沟**。
-     穿孔是纸的记号（装订线），沟槽是屏幕的记号（这一页在文档里有多长）——
+     穿孔是纸的记号（装订线），沟槽是屏的记号（这一页在文档里有多长）——
      同一块空白位置，换一件东西就把语汇从"纸"扳到"屏"。
      background-clip: padding-box 不能省：背景默认画到边框下面，
      刻度会压在槽线上，看着像脏了。 */
@@ -965,8 +1467,8 @@
     justify-content: center;
     border-right: 1px solid var(--border);
     background-image:
-      repeating-linear-gradient(to bottom, var(--text-quaternary) 0 1px, transparent 1px 12px),
-      repeating-linear-gradient(to bottom, var(--text-quaternary) 0 1px, transparent 1px 60px);
+      repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px 12px),
+      repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px 60px);
     background-repeat: repeat-y;
     background-position: right top;
     background-clip: padding-box;
@@ -974,16 +1476,27 @@
   }
 
   /* 沟内竖排读数：竖排英文是鹰角式排版的另一笔 —— 它不占阅读动线，
-     但让右缘那条沟从「刻度」变成「铭牌」。9px 纯拉丁（中文不走这一档）。 */
+     但让右缘那条沟从「刻度」变成「铭牌」。纯拉丁，取纯拉丁的下限 12px
+     （原先是 9px：那不是铭牌，是一条要眯眼才认得出的划痕）。 */
   .decor-rail__text {
     padding-top: 10px;
-    color: var(--text-quaternary);
+    color: var(--text-tertiary);
     font-family: var(--stack-mono);
-    font-size: 9px;
+    font-size: var(--text-2xs);
     letter-spacing: 0.32em;
     text-transform: uppercase;
     white-space: nowrap;
     writing-mode: vertical-rl;
+  }
+
+  /* 窄屏撤掉铭牌、只留刻度沟。
+     这条沟住在内容区的右内边距里：桌面那段留白有 16px 以上，铭牌与内容隔着一条空缝；
+     手机上内边距只有 16px，整条沟贴着内容边缘，竖排小字直接压在卡片、提醒框的右沿上
+     （看上去像渲染残留）。沟本身留得住 —— 刻度靠右排，与内容之间还有一段空。 */
+  @media (width < 48rem) {
+    .decor-rail__text {
+      display: none;
+    }
   }
 
   /* 大号读数：尺码更大、字距更宽的技术读数，用于文件头/版号这类"铭牌"位置。 */
@@ -992,7 +1505,7 @@
     font-size: var(--text-base);
     letter-spacing: 0.2em;
     text-transform: uppercase;
-    color: var(--text-quaternary);
+    color: var(--annotate-ink, var(--text-tertiary));
     white-space: nowrap;
   }
 
@@ -1133,10 +1646,9 @@
     font-size: var(--text-2xs);
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    /* 走次要文字档而不是装饰档：PATH / CODE / SYNC 是**要读的**（读数靠它对应到哪一栏），
-       而装饰档（--text-quaternary）在浅色下只有约 2.9:1、暗色下 3.71:1，都不达小字门槛。
-       装饰档那条"只作纯装饰"的注解，靠这一类用法搬走才算真的成立。 */
-    color: var(--text-tertiary);
+    /* 走次要文字档而不是装饰档：PATH / CODE / SYNC 是**要读的**（读数靠它对应到哪一栏）。
+       装饰档（--text-quaternary）在纸底上不到 3:1，不达小字门槛。 */
+    color: var(--annotate-ink, var(--text-tertiary));
     white-space: nowrap;
   }
 
@@ -1152,10 +1664,63 @@
     font-family: var(--stack-mono);
     font-size: var(--text-2xs);
     letter-spacing: 0.06em;
-    color: var(--text-tertiary);
+    color: var(--annotate-ink, var(--text-tertiary));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* 中文字段行：键与值都是中文时挂这一支（`class="field field--cn"`）。
+     拉丁版那副字（等宽 + 大字距）是给机读代号准备的，汉字套上去会被字距拉散
+     （CLReq：汉字不疏排），12px 也低于中文小标签的下限。骨架不变，仍是「键 ···· 值」。
+     用途：把一段说明性文字改成读得快的规格行、编号条目 ——
+       <span class="field field--cn"><span class="field__k">纸张</span><span class="field__lead" /><span class="field__v">A4 70g</span></span>
+     一列这样的行就是一个规格表；键换成编号（01 / 02）就是编号条目。 */
+  .field--cn .field__k {
+    font-family: var(--stack-heading);
+    font-size: var(--text-xs);
+    letter-spacing: 0;
+    text-transform: none; /* 对汉字是空操作，写出来是为了表明意图 */
+  }
+  .field--cn .field__v {
+    max-width: 70%;
+    font-family: var(--stack-body);
+    font-size: var(--text-sm);
+    letter-spacing: 0;
+    color: var(--field-value-ink, var(--text-primary));
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* 窄屏（< 640）：字段行一律排成两行 —— 键在上一行，值另起一行、左对齐、占满行宽，点线不出现。
+   *
+   * 一行里放不下「键 ···· 值」的时候，值会被挤在右半边折成两三行，末行只剩一个字，
+   * 点线还横在中间（价目表在 390 宽下：「……该档单 / 价」）。
+   * 这一档**一律**两行，不做「放得下就留在一行」：样式看不出值有没有折，
+   * 而同一张表里一半一行、一半两行，比全部两行更乱。
+   * 等宽的机读行（键与值都是短的拉丁 / 数字）窄屏上照样适用 —— 目前站内这一类行
+   * 要么只在宽屏出现，要么本身就在弹窗里排成两行也不难读。
+   * 选择器写成 .field > …：.field__k / .field__v 这两个类在字段行之外也被借用，
+   * 那些地方不该被这条规则改掉。 */
+  @media (width < 40rem) {
+    .field {
+      flex-wrap: wrap;
+      column-gap: 6px;
+      row-gap: 2px;
+    }
+    .field > .field__lead {
+      display: none;
+    }
+    .field > .field__v {
+      flex: 1 1 100%;
+      max-width: none;
+      overflow: visible;
+      text-align: left;
+      text-overflow: clip;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
 
   /* ── 四个装饰元件 ────────────────────────────────────────────────
@@ -1163,7 +1728,10 @@
    * 共同纪律：一律用静态 background-image / 伪元素，不动画、不开新层。 */
 
   /* 括角：两条直角短线。**pointer-events: none 是必须的** —— 伪元素默认堆在内容之上，
-     不吃掉这一条的话，压在角上的按钮与链接会点不动、hover 也不响应。 */
+     不吃掉这一条的话，压在角上的按钮与链接会点不动、hover 也不响应。
+     颜色读 --bracket-ink（默认古铜）：括角铺到墨面上时由 .ink-plate 就地换成浅色 ——
+     古铜压墨读不出，墨面上原先等于没有括角。要换成别的颜色，在括角自己身上改写这支变量即可，
+     不必另写一套括角。 */
   .bracket {
     position: relative;
   }
@@ -1172,7 +1740,7 @@
     position: absolute;
     width: var(--bracket-size, 12px);
     height: var(--bracket-size, 12px);
-    border: 1px solid var(--accent-text);
+    border: 1px solid var(--bracket-ink, var(--accent-text));
     content: '';
     pointer-events: none;
   }
@@ -1204,8 +1772,10 @@
     background-position: bottom left;
     background-repeat: repeat-x;
     background-size: 100% 3px, 100% 5px;
-    /* 刻度是装饰，走四级文字色（浅色 2.6:1），不抢内容的注意力。 */
-    --tick-color: var(--text-quaternary);
+    /* 刻度跟着分隔线走同一支墨：它是一把尺子，要量得出格子，不能比格子还淡。
+       （原先取四级文字色，约 2.9:1，在纸底上只是一层灰雾。）
+       它是局部变量而不是写死：铺到墨面上时由 .ink-plate 就地换成浅色。 */
+    --tick-color: var(--border);
   }
 
   /* 危险斜纹：45°、3px 条纹 + 3px 间隙。只用于「待计费 / 已取消异常」这类状态标记
@@ -1226,20 +1796,32 @@
    *   ② 顶上先给一行等宽读数（单号 / 时间），再给文件名 —— 读数的位置固定在右上角，
    *      扫视时不会因为文件名长短而错位；
    *   ③ 行与行之间靠 1px 线，而不是卡片之间的间距。一整列订单由此读成**一张表**。
+   *   面是不透明的白、四周有线：这一列直接铺在纸上（外面没有面板包着），
+   *   不铺底的话右下角的幽灵字会从订单行底下透上来；铺了底而不画线，幽灵字又会在
+   *   这一列看不见的左缘、右缘被切断。所以左右各补一条线、每行一条底线、首行补顶线 ——
+   *   整列读成一张画好线的表，而不是几张浮着的卡；行与行之间仍然只有 1px。
+   *   右侧的内边距也是为此留的：贴着线放读数，单号那副括角会与右缘的线叠在一起。
    *
-   *  ⚠ 左侧内边距必须 >= 色条宽度 + 8px：色条压在文字上的话，它就从"记号"变成了脏东西
+   *  ⚠️ 左侧内边距必须 >= 色条宽度 + 8px：色条压在文字上的话，它就从"记号"变成了脏东西
    *  （这条与"纹理不压文字"是同一条纪律）。 */
   .wo {
     position: relative;
-    border-top: 1px solid var(--border);
-    padding: 14px 0 14px 12px;
+    background-color: var(--card);
+    border: 1px solid var(--border);
+    border-top: 0;
+    padding: 14px 12px;
     transition: background-color var(--motion-dur-fast) ease;
   }
+  .wo:first-child {
+    border-top: 1px solid var(--border);
+  }
   /* 行 hover：琥珀淡底 + 状态条加粗 —— 「指针扫过这行工单」的确认。
+     底用**实底**的淡琥珀：半透明那支会把行自己的白换掉，幽灵字只在悬停时透出来，
+     那比一直透出来更像坏了。
      状态条宽度过渡走 width 会有 layout，但它是 3→6px 的绝对定位件，
      每帧只重排它自己，代价比一次「看不见反馈」小。 */
   .wo:hover {
-    background-color: var(--accent-tint);
+    background-color: var(--accent-tint-solid);
   }
 
   .wo__bar {
@@ -1273,8 +1855,8 @@
     content: '';
     pointer-events: none;
     background-image:
-      repeating-linear-gradient(to bottom, var(--text-quaternary) 0 1px, transparent 1px 8px),
-      repeating-linear-gradient(to bottom, var(--text-quaternary) 0 1px, transparent 1px 40px);
+      repeating-linear-gradient(to bottom, var(--tick-color, var(--border)) 0 1px, transparent 1px 8px),
+      repeating-linear-gradient(to bottom, var(--tick-color, var(--border)) 0 1px, transparent 1px 40px);
     background-position: left top;
     background-repeat: repeat-y;
     background-size: 3px 100%, 4px 100%;
@@ -1526,7 +2108,7 @@
   }
 
   /* 网格与换场面板同尺度（48px）：这一层是"同一台机器的另一块屏"。
-     换场面板的网格是 48px（见 .route-veil__wipe），两套尺度必须一致。 */
+     换场面板的网格是 48px（见 .route-veil__blade），两套尺度必须一致。 */
   .post__grid {
     position: absolute;
     inset: 0;
@@ -1817,7 +2399,7 @@
 
   .ticket-stub__teeth {
     height: 0;
-    border-top: 1px dashed var(--text-quaternary);
+    border-top: 1px dashed var(--border);
   }
 
   .ticket-stub__body {
@@ -1846,7 +2428,7 @@
    * 更要紧的是斜边紧贴的两端会切到字的边缘 —— 这套视觉里"图形与笔画混同"是红线，
    * 切掉半个字是同一类问题。左强调边给到的是同样的"贴上去的一张条"的读感。 */
   .spec {
-    border-left: 2px solid var(--spec-edge, var(--text-quaternary));
+    border-left: 2px solid var(--spec-edge, var(--border));
     background-color: var(--muted);
     padding: 2px 8px;
   }
@@ -1902,6 +2484,118 @@
   }
 
   /* ================================================================
+   * 装配（.route-assembling）
+   *
+   * 新页不是「整张出现在那儿」，而是跟着面板的让开逐件落位的。类由 RouteTransition
+   * 在面板开始滑出的那一刻挂到 .route-stage 上（为什么是那一刻、挂多久，见那里），
+   * 到点摘掉 —— 这一节里所有动画都只在那个窗口里存在，平时一律是它们的终态。
+   *
+   * 节拍：所有延迟都从 --veil-hold 起算，也就是面板开始滑出的那一刻 ——
+   * 盖着的时候不动，动了也没人看见。顺序按「读的顺序」排：
+   *   眉题滑入 → 斜梁展开、巨题逐字落进字模 → 副标题抬起 → 操作区淡入 → 收尾行的基线画出来；
+   *   页头之后整块依次入位（面板、工单、仪表格、表格、骨架），表格里的行再逐排出现。
+   * 每一段的时长 + 延迟都必须落在 tokens.css 的 --motion-dur-assembly 之内。
+   *
+   * 让开是**横向**的一道斜边扫过去（顺着行进方向），不是自上而下揭开来：所以这里的节拍
+   * 不按「屏上位置离尾边多远」排，而是让页头那几件刚好追在尾边后面起步、整块在尾边扫过之后
+   * 才依次入位 —— 没有一件会在被露出来之前就演完（露出来时它该还在动，或者还没开始动）。
+   *
+   * 约束：
+   *   - 只动各个块**自己**的 transform / opacity，不动任何祖先（外壳档的 stage 里有固定件，
+   *     那条铁律见下一节）；
+   *   - 关键帧的终点一律写 transform: none 而不是 translate3d(0,0,0)：动画演完之后、
+   *     类还没摘掉的那一小段里，元素不能还带着一个恒等变换 —— 那仍然是一个包含块。
+   * ================================================================ */
+
+  /* 巨题的每一格是一个行内块（汉字一格、连续的字母数字一格），才能各自落位。
+     字距由标题自己统一管，格与格之间和拆开之前是同一套排法。 */
+  .page-title__unit {
+    display: inline-block;
+  }
+
+  .route-assembling .page-head .title-eyebrow {
+    animation: asm-slide-in var(--motion-dur-clamp) var(--motion-ease-out)
+      calc(var(--veil-hold) + 0.5 * var(--motion-step-assembly)) both;
+  }
+
+  .route-assembling .page-head .title-beam {
+    animation: asm-beam-in 460ms var(--motion-ease-out) calc(var(--veil-hold) + 1.5 * var(--motion-step-assembly)) both;
+    transform-origin: 0 50%;
+  }
+
+  .route-assembling .page-head .page-title__unit {
+    animation: asm-unit-in var(--motion-dur-clamp) var(--motion-ease-clamp)
+      calc(var(--veil-hold) + 2 * var(--motion-step-assembly) + var(--unit-i, 0) * var(--motion-step)) both;
+  }
+
+  .route-assembling .page-head__desc {
+    animation: asm-rise-in var(--motion-dur-rise) var(--motion-ease-out) calc(var(--veil-hold) + 5 * var(--motion-step-assembly)) both;
+  }
+
+  .route-assembling .page-head__actions {
+    animation: asm-fade-in var(--motion-dur-slow) var(--motion-ease-out) calc(var(--veil-hold) + 6.5 * var(--motion-step-assembly)) both;
+  }
+
+  .route-assembling .page-head__foot .scan-rule {
+    animation: asm-beam-in var(--motion-dur-line) var(--motion-ease-out) calc(var(--veil-hold) + 3 * var(--motion-step-assembly)) both;
+    transform-origin: 0 50%;
+  }
+
+  .route-assembling .page-head__foot > :not(.scan-rule) {
+    animation: asm-fade-in var(--motion-dur-clamp) var(--motion-ease-out) calc(var(--veil-hold) + 8 * var(--motion-step-assembly)) both;
+  }
+
+  /* 整块入位：--asm-i 是它在序列里的序号（RouteTransition 按 DOM 顺序发，过长的尾部并号）。
+     表格与骨架只淡入不位移 —— 表格里的行另有自己的节拍，整张表再挪一下就是两段动作。 */
+  .route-assembling .asm-block {
+    animation: asm-rack-in var(--motion-dur-rack) var(--motion-ease-out)
+      calc(var(--veil-hold) + 3.5 * var(--motion-step-assembly) + var(--asm-i, 6) * var(--motion-step-assembly)) both;
+  }
+
+  .route-assembling .asm-block.n-data-table,
+  .route-assembling .asm-block.n-skeleton {
+    animation-name: asm-fade-in;
+  }
+
+  /* 表格的行：整张表淡入之后逐排出现，十排之后不再往后推（理由同 .motion-stagger）。 */
+  .route-assembling .n-data-table-tbody .n-data-table-tr {
+    animation: asm-row-in var(--motion-dur-slow) var(--motion-ease-out) calc(var(--veil-hold) + 6 * var(--motion-step-assembly)) both;
+  }
+
+  .route-assembling .n-data-table-tbody .n-data-table-tr:nth-child(2) {
+    animation-delay: calc(var(--veil-hold) + 6 * var(--motion-step-assembly) + 1 * var(--motion-step));
+  }
+
+  .route-assembling .n-data-table-tbody .n-data-table-tr:nth-child(3) {
+    animation-delay: calc(var(--veil-hold) + 6 * var(--motion-step-assembly) + 2 * var(--motion-step));
+  }
+
+  .route-assembling .n-data-table-tbody .n-data-table-tr:nth-child(4) {
+    animation-delay: calc(var(--veil-hold) + 6 * var(--motion-step-assembly) + 3 * var(--motion-step));
+  }
+
+  .route-assembling .n-data-table-tbody .n-data-table-tr:nth-child(5) {
+    animation-delay: calc(var(--veil-hold) + 6 * var(--motion-step-assembly) + 4 * var(--motion-step));
+  }
+
+  .route-assembling .n-data-table-tbody .n-data-table-tr:nth-child(6) {
+    animation-delay: calc(var(--veil-hold) + 6 * var(--motion-step-assembly) + 5 * var(--motion-step));
+  }
+
+  .route-assembling .n-data-table-tbody .n-data-table-tr:nth-child(7) {
+    animation-delay: calc(var(--veil-hold) + 6 * var(--motion-step-assembly) + 6 * var(--motion-step));
+  }
+
+  .route-assembling .n-data-table-tbody .n-data-table-tr:nth-child(8) {
+    animation-delay: calc(var(--veil-hold) + 6 * var(--motion-step-assembly) + 7 * var(--motion-step));
+  }
+
+  .route-assembling .n-data-table-tbody .n-data-table-tr:nth-child(n + 9) {
+    animation-delay: calc(var(--veil-hold) + 6 * var(--motion-step-assembly) + 8 * var(--motion-step));
+  }
+
+
+  /* ================================================================
    * 换场：内容层（.route-stage）
    *
    * 铁律：**外壳档的 .route-stage 只允许动 opacity**。
@@ -1934,28 +2628,46 @@
     min-width: 0;
     min-height: 100%;
     isolation: isolate;
+    /* 行进方向（+1 往前 / −1 往回），由 RouteTransition 按状态机算出来的结果挂成 data-dir。
+       内容层自己的那一点横移按它镜像。 */
+    --veil-dir: 1;
     /* 网格**不在这里** —— 它搬到了 App.vue 那层固定的 .decor-layer 上。
        两个原因：① 视差需要一个能独立 transform 的层，而这一层（stage）在换场时会被
        transform，固定定位的后代包含块会跟着变；② 网格压在所有内容下面，包括密集表格 ——
        读者反馈"网格线影响到内容阅读了"，所以它现在降到 3%/5.5%，并且密排数据另有实底。 */
   }
 
-  /* 入场：等 --veil-hold 那么久（那一段正是面板盖死的休止符，也是 DOM 换手发生的时刻），
-     再和面板滑开同刻起步、同时长收尾。
+  .route-stage[data-dir='back'] {
+    --veil-dir: -1;
+  }
+
+  /* 入场：等 --veil-hold 那么久（那一段闸板还盖着，路由牌正在退场），再和面板的滑出同刻起步、同时长收尾。
      这个 transition-delay 是整个方案里唯一一处「内容与覆盖层对齐」的机关 ——
      Vue 的 getTransitionInfo/getTimeout 算的是 max(duration + delay)，
-     delay 会被计入，所以 @after-enter 恰好落在面板滑到屏外的那一帧，
-     状态机可以放心用它收尾，不需要任何 JS 计时器去猜时长。 */
+     delay 会被计入，所以 @after-enter 恰好落在面板（连同殿后的黄层）完全离屏之后的那一帧，
+     状态机可以放心用它收尾，不需要任何 JS 计时器去猜时长。
+
+     不透明度走「揭页」曲线（--motion-ease-reveal，理由见 tokens.css）：时长与延迟不变，
+     只是前两成就走完 —— 尾边扫到哪里，后面的新页已经是实的。曲线改不了 duration / delay，
+     所以上面那条对齐不受影响。 */
   .route-enter-active {
     transition: opacity var(--veil-part) var(--motion-ease-out) var(--veil-hold);
+  }
+
+  /* 不认识 linear() 的浏览器停在 ease-out 上（新页淡得慢一些，其余一切照旧）：
+     整条 transition 若直接引用它，会在那些浏览器里整句失效 —— 入场变成硬切、状态机当帧收尾。 */
+  @supports (transition-timing-function: linear(0, 1)) {
+    .route-enter-active {
+      transition-timing-function: var(--motion-ease-reveal);
+    }
   }
 
   .route-enter-from {
     opacity: 0;
   }
 
-  /* 离场：用 --motion-ease-in-out。这不是机械动作（机器动作是面板，它走 ease-out），
-     而是面板压上来之前内容自己先淡掉的那一段，慢起慢收正好。 */
+  /* 离场：用 --motion-ease-in-out。这不是机械动作（机器动作是闸板，它走 ease-feed），
+     而且闸板多半在路由提交之前就已经起手，这一段淡出通常只有前半截露在闸板外面。 */
   .route-leave-active {
     transition: opacity var(--veil-leave) var(--motion-ease-in-out);
   }
@@ -1964,12 +2676,20 @@
     opacity: 0;
   }
 
-  /* 子页档：接回站点既有的横向接入语汇。--motion-route-enter-x / -leave-x 这两条令牌
-     本来就是为它预留的。 */
+  /* 子页档：内容顺着行进方向接入 —— 旧页被闸板推着走一点，新页再顺着同一个方向坐进位。
+     不透明度走揭页曲线，那 10px 的坐进位仍走 ease-out（两条曲线按属性各管各的）。 */
   .route-stage[data-profile='inline'].route-enter-active {
     transition:
       opacity var(--veil-part) var(--motion-ease-out) var(--veil-hold),
       transform var(--veil-part) var(--motion-ease-out) var(--veil-hold);
+  }
+
+  @supports (transition-timing-function: linear(0, 1)) {
+    .route-stage[data-profile='inline'].route-enter-active {
+      transition-timing-function:
+        var(--motion-ease-reveal),
+        var(--motion-ease-out);
+    }
   }
 
   .route-stage[data-profile='inline'].route-leave-active {
@@ -1979,11 +2699,11 @@
   }
 
   .route-stage[data-profile='inline'].route-enter-from {
-    transform: translateX(var(--motion-route-enter-x));
+    transform: translate3d(calc(var(--veil-dir) * var(--motion-route-enter-x) * -1), 0, 0);
   }
 
   .route-stage[data-profile='inline'].route-leave-to {
-    transform: translateX(var(--motion-route-leave-x));
+    transform: translate3d(calc(var(--veil-dir) * var(--motion-route-leave-x)), 0, 0);
   }
 
   /* 外壳档的显式护栏：万一哪天有人给 .route-enter-from 补了一句位移，
@@ -2002,18 +2722,23 @@
    * 1. 每一层都用 position:absolute，只有根元素是 fixed。根挂在 body 下本来就没有会
    *    改变包含块的祖先，保持这条纪律是为了防止日后有人图省事把 <RouteVeil /> 挪回
    *    #app 里 —— 那一刻它会开始受 .route-stage 的层叠与 Naive provider 的影响。
-   * 2. 面板盖住的那一帧必须与内容层的 leave 时长严格同刻（见 tokens.css 里的恒等式）。
+   * 2. 闸板盖住的那一刻不得晚于内容层离场结束的那一刻（见 tokens.css 里的那条不等式）。
    * 3. 整层 pointer-events: none，从不吃点击。改成 auto 就等于换场时锁死整个界面，
    *    任何一条异常路径回不到 idle 都会让整屏点不动。
    * ================================================================ */
   .route-veil {
+    --veil-dir: 1;
+    --veil-blades: var(--motion-route-blades);
+    /* 路由牌开始装配的那一刻：闸板的前缘合到屏幕中线前后（见下面「路由牌的节拍」）。 */
+    --veil-tag: calc(var(--veil-latch) + var(--veil-gate) * 0.5);
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
     /* 用 dvh 明确定高，而不是靠 inset:0 —— inset:0 跟的是 layout viewport，
        移动端地址栏收放时整层中线会偏离视觉中心，而中心读数正落在中线上。
-       写了 height 之后 bottom:0 成为过约束被忽略，这正是要的结果。 */
+       写了 height 之后 bottom:0 成为过约束被忽略，这正是要的结果。
+       闸板的变换原点与网格错位都按 100dvh 算，所以这个高度也就是「一片闸板占多高」的依据。 */
     height: 100dvh;
     z-index: 100; /* (布局 chrome 的 20, Naive 弹层最低的 2000) */
     pointer-events: none;
@@ -2024,131 +2749,231 @@
     overflow: hidden;
   }
 
+  /* 往回走：闸板从右侧合上来、向左让开，斜边与斜梁换成另一个方向（RouteVeil 根元素上的 data-dir）。 */
+  .route-veil[data-dir='back'] {
+    --veil-dir: -1;
+  }
+
   .route-veil[data-phase='out'],
   .route-veil[data-phase='in'] {
     visibility: visible;
   }
 
-  /* 擦除面板：一块斜切面板**单向穿过整屏**，两层。
+  /* 闸板：一排上下相叠的暗色板。闭锁与滑出都是**一整块**在走 ——
+   * 所有片共用同一段位移、同一条曲线、同一段时长，片与片之间没有任何错开。
    *
-   * 出相位：从屏幕左侧外滑到「正好完全盖住」；那一帧就是 DOM 换手帧（= @after-leave）。
-   * 入相位：不停留，沿**同一方向**继续滑出右侧，把新页让出来。
-   * 于是「全屏被遮死」的窗口只有换手那一帧，而不是更早那版两扇幕布咬合方案的 480/600ms。
+   * 闭锁（出相位）：从「来处」那一侧的外面合到正好完全盖住；那一帧就是换手帧（= @after-leave）。
+   * 滑出（入相位）：停留之后顺着**同一个方向**继续走，从另一侧离屏 ——
+   * 一道斜着的尾边扫过新页，像一块板被抽走；往回走时整个镜像。
+   * 尾边后面殿着一条琥珀色的黄边（见下面的 .route-veil__under）。
    *
-   * 宽度取 118%、左移 9%：斜切角会让面板上下缘各偏出约 height·tan(4°)，
-   * 不留这个余量，「完全盖住」那一帧会在上下角露出缝隙。
+   * 为什么还按片画、而不是一整块：前半段（闭锁）的网格与变换原点本来是按片算的，
+   * 后半段改成整块滑出并不需要动它 —— 只要所有片的位移与时长完全相同，
+   * 一排片读出来就是一块板。片与片之间**不要**再加任何错开：错开一点，尾边就成了一道看得见的楼梯。
    *
-   * 材质与 .route-stage 同尺度（48px 网格），换场时网格是"跟着面板一起走"而不是
-   * 被抹平成一块纯色。**不要**换成 .grid-lines —— 那是 32px，两套尺度会打架。 */
-  .route-veil__wipe,
-  .route-veil__wipe-under {
+   * 方向：--veil-dir（+1 往前走 / −1 往回走，来自 RouteVeil 根元素上的 data-dir）乘在位移与
+   * 斜切角上。往回走时位移反向、斜切角反号 —— 那条斜边换成另一个方向，画面整个镜像，
+   * 而不是同一块板倒着放。
+   *
+   * 宽度取 118%、左移 9%：斜切角会让板在上下缘各偏出一段，不留这个余量，
+   * 「完全盖住」那一帧会在上下角露出缝隙。滑出时尾边要先走过这段余量才进屏，
+   * 所以滑出的曲线取起步最快的那一支（见下面入相位的那条规则）。
+   *
+   * 多片要读作一整块，靠两件事：
+   *  ① 相邻片重叠 1px —— 同色，重叠处看不出来，却堵住了亚像素的缝；
+   *  ② 所有片的 skew 共用**同一个变换原点**（屏幕正中那一点）。各片若以自己的中心为原点，
+   *     斜切之后相邻的片会横向错开几像素，合上来的前缘就是一条锯齿线。
+   * 网格是整屏一套 48px：每片的背景纵向偏移自己那一格的高度，片与片之间的网格线才接得上。 */
+  .route-veil__blades {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -9%;
-    width: 118%;
-    transform: translate3d(-100%, 0, 0) skewX(var(--motion-route-wipe-skew));
-    /* 机械动作一律 --motion-ease-out。用 --motion-ease-in-out（cubic-bezier(.77,0,.175,1)）
-       前 1/3 时间几乎不动，点下导航后会有约 100ms 的「没反应」，
-       而那正是用户盯着看的瞬间 —— 观感比同时长的 ease-out 还慢。 */
-    transition: transform var(--veil-gate) var(--motion-ease-out) var(--veil-latch);
+    inset: 0;
   }
 
-  .route-veil__wipe {
+  .route-veil__blade {
+    position: absolute;
+    left: -9%;
+    top: calc(var(--blade-i) * 100% / var(--veil-blades));
+    width: 118%;
+    height: calc(100% / var(--veil-blades) + 1px);
     background-color: var(--veil-mat);
     background-image:
       linear-gradient(var(--veil-grid) 1px, transparent 1px),
       linear-gradient(90deg, var(--veil-grid) 1px, transparent 1px);
     background-size: 48px 48px;
+    background-position: 0 calc(var(--blade-i) * -100dvh / var(--veil-blades));
+    transform-origin: 50% calc(50dvh - var(--blade-i) * 100dvh / var(--veil-blades));
+    transform: translate3d(calc(var(--veil-dir) * -112%), 0, 0)
+      skewX(calc(var(--veil-dir) * var(--motion-route-wipe-skew)));
   }
 
-  /* 黄层。**必须在黑层之前出现在 DOM 里**（同一层叠层下 DOM 顺序就是绘制顺序）。
-     它整个行程都比黑层多走一个 --motion-route-wipe-lead，于是两个相位里都能从黑层的
-     边下露出一条黄边：出相位它领先（黑层的边还没扫到，它先铺过去了）、入相位它殿后
-     （黑层让开一条，它还在下面）—— 与回执条「黄带先进后出」是同一条规矩。
-     不画网格：黄层是黑层的衬边，铺满网格会让那条几像素的边看着发脏。 */
-  .route-veil__wipe-under {
-    background-color: var(--primary);
-  }
-
-  /* 面板前缘的扫描边：1px 发丝线 + 1px 青线 + 1px 白核心 + 光晕。
-   * 它挂在黑层自己**朝行进方向的那条边**上、跟着一起走，所以重绘面积只有那条窄边
-   * （全屏的百分之几），而不是"一条线横扫全屏"那种每秒几千像素的全屏重绘。
+  /* 黄层：垫在闸板底下的一整块琥珀面板。盖着的那一帧看不见 —— 它比闸板落后一个
+   * --motion-route-wipe-lead（往「来处」那一侧缩），整块藏在闸板后面。滑出时闸板往前走、
+   * 它跟在后面，新页于是是从一条琥珀色的斜边后面露出来的，而不是直接贴着黑板。
    *
-   * 亮度走 --scan-line（取 --status-printing），它在暗面板上是看得见的；
-   * 光晕用 --veil-accent-tint —— 面板恒暗，所以这一支也固定是暗底上的黄。 */
-  .route-veil__wipe::before {
+   * 它与闸板走**同一段位移、同一条曲线、同一段时长**，所以两者之间的距离从头到尾不变：
+   *  · 闭锁时它不会从闸板的前缘探出来 —— 合上来的前缘是闸板自己那条热边带（见下面），
+   *    黄层若再领先一步，读作「黄板在前、黑板在后」两块板，而不是一块带热边的闸板；
+   *  · 重入（滑出到一半又导航）时两块板从各自的位置原路合回，黄边不会忽宽忽窄。
+   * 开屏层的黄层是另一种走法（行程比黑层短，黄边随着让开逐渐变宽），两边共用的只是这一支距离令牌。
+   *
+   * 写在闸板**之前**（见 RouteVeil.vue）：同一层叠层里 DOM 顺序就是绘制顺序，它必须垫在闸板下面。
+   * 不画网格：它是闸板的衬边，铺上网格会让那条边看着发脏。
+   * 斜切角与变换原点和闸板相同（屏幕正中那一点），两条边才始终平行、黄边才一样宽。 */
+  .route-veil__under {
     position: absolute;
     top: 0;
     bottom: 0;
-    right: 0;
-    width: 3px;
+    left: -9%;
+    width: 118%;
+    background-color: var(--primary);
+    transform-origin: 50% 50dvh;
+    transform: translate3d(calc(var(--veil-dir) * (-112% - var(--motion-route-wipe-lead))), 0, 0)
+      skewX(calc(var(--veil-dir) * var(--motion-route-wipe-skew)));
+  }
+
+  /* 闭锁是机械动作：前段推进、尾段坐实（--motion-ease-feed）。
+     不用 ease-in-out —— 它前段几乎不动，点下导航后会有约 100ms 的「没反应」，
+     而那正是用户盯着看的瞬间。黄层必须与闸板**同一条**过渡，否则两者的距离会在闭锁途中改变。 */
+  .route-veil__under,
+  .route-veil__blade {
+    transition: transform var(--veil-gate) var(--motion-ease-feed) var(--veil-latch);
+  }
+
+  /* 闸板两侧的边带：琥珀带 + 青线 + 白色热核，宽出板外 14px，跟着板一起走。
+   * 往前走时右侧那一条朝行进方向 —— 闭锁时它是「热边」；滑出时闸板从这一侧离屏，这条边
+   * 最先出屏，殿后的琥珀边由黄层负责（见上）。往回走时换成左侧那一条。
+   * 哪一侧出，由 --veil-dir 算成 0 / 1 的透明度，不必写两套规则。
+   * 三段而不是一段：内侧 1px 暗发丝线（板的「厚度」）→ 琥珀带 → 最外的青线与热核。
+   * 最亮的一线落在边带的最外缘，所以板合过来时最先看到的是一根白亮的边，后面才跟着颜色 ——
+   * 单色的一条读作「贴了一条胶带」。 */
+  .route-veil__blade::before,
+  .route-veil__blade::after {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 14px;
     content: '';
-    /* 三段而不是两段：内侧 1px 暗发丝线（面板的"厚度"）→ 中间 1px 青线 → 最外
-       1px 热核心。最外那一线落在**前缘本身**上，所以板子扫过来时最先看到的是一根
-       白亮的边，后面才跟着颜色 —— 单色 3px 条看着是"贴了一条胶带"。 */
+    pointer-events: none;
+  }
+
+  .route-veil__blade::before {
+    right: -14px;
     background: linear-gradient(
       to right,
       var(--veil-hairline) 0 1px,
-      var(--scan-line, var(--secondary)) 1px 2px,
-      var(--veil-edge-core) 2px 3px
+      var(--primary) 1px 11px,
+      var(--scan-line, var(--secondary)) 11px 12px,
+      var(--veil-edge-core) 12px 14px
     );
-    box-shadow: 0 0 10px 0 var(--veil-accent-tint);
+    opacity: calc((1 + var(--veil-dir)) / 2);
   }
 
-  /* 离场：面板滑到「正好完全盖住」——这一帧就是换手帧。 */
-  .route-veil[data-phase='out'] .route-veil__wipe {
-    transform: translate3d(0, 0, 0) skewX(var(--motion-route-wipe-skew));
+  .route-veil__blade::after {
+    left: -14px;
+    background: linear-gradient(
+      to left,
+      var(--veil-hairline) 0 1px,
+      var(--primary) 1px 11px,
+      var(--scan-line, var(--secondary)) 11px 12px,
+      var(--veil-edge-core) 12px 14px
+    );
+    opacity: calc((1 - var(--veil-dir)) / 2);
   }
 
-  .route-veil[data-phase='out'] .route-veil__wipe-under {
-    transform: translate3d(var(--motion-route-wipe-lead), 0, 0) skewX(var(--motion-route-wipe-skew));
+  /* 闭锁那一段边带发光。滑出时这条边随闸板从行进方向那一侧出屏，全程不在屏上，
+     所以入相位不需要再给它另一副样子。 */
+  .route-veil[data-phase='out'] .route-veil__blade::before,
+  .route-veil[data-phase='out'] .route-veil__blade::after {
+    box-shadow: 0 0 12px 0 var(--veil-accent-tint);
   }
 
-  /* 重入：上一次换场还没走完就又点了一次导航，面板多半已经在半路上了，
+  /* 离场：闸板合到「正好完全盖住」—— 这一帧就是换手帧。
+     黄层照旧落后一个 lead，整块藏在闸板后面（屏上只有闸板与它的热边）。 */
+  .route-veil[data-phase='out'] .route-veil__blade {
+    transform: translate3d(0, 0, 0) skewX(calc(var(--veil-dir) * var(--motion-route-wipe-skew)));
+  }
+
+  .route-veil[data-phase='out'] .route-veil__under {
+    transform: translate3d(calc(var(--veil-dir) * var(--motion-route-wipe-lead) * -1), 0, 0)
+      skewX(calc(var(--veil-dir) * var(--motion-route-wipe-skew)));
+  }
+
+  /* 重入：上一次换场还没走完就又点了一次导航，面板多半已经在半路上，
      再等 --veil-latch 那一段空拍就是一次肉眼看得见的卡顿。
-     空拍只在一次完整换场的开头才有意义 —— 那一下是留给「旧页先自己淡掉一点」的。
-     闭合早于换手永远安全（多遮一段），闭合晚于换手才会露馅。 */
-  .route-veil[data-phase='out'][data-run='re'] .route-veil__wipe,
-  .route-veil[data-phase='out'][data-run='re'] .route-veil__wipe-under {
+     闭合早于换手永远安全（多遮一段），闭合晚于换手才会露馅。
+     两层必须一起改：只改闸板的话，黄层会多等一拍，两者之间的距离就在合回来的途中变了。 */
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__under,
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__blade {
     transition-delay: 0ms;
   }
 
-  /* 入场：transform 与 transition-* 在同一次样式重算里一起变，浏览器会为这次变化
-     新建一条带新 delay 的过渡，于是「先停在盖住位等 --veil-hold，再以 --veil-part
-     沿同方向滑出去」完全由 CSS 排出来，不依赖任何 JS 计时器。
-     停在盖住位的这一段就是休止符，也是 DOM 换手真正发生的地方。
-   *
-   * 落点必须**显式写出来**：基类的落点是 −100%（屏外左侧），而入场要去屏外右侧。
-   * 黄层的落点同样把那个 lead 减掉，否则它收尾时会留一条 3% 宽的黄边贴在屏幕右边，
-   * 直到 settle() 把整层切掉才消失。 */
-  .route-veil[data-phase='in'] .route-veil__wipe,
-  .route-veil[data-phase='in'] .route-veil__wipe-under {
+  /* 滑出：停留之后，整块面板（闸板与黄层）在同一刻起步、同一段时长内走到另一侧的屏外。
+     完全离屏的那一刻不晚于 --veil-hold + --veil-part，正是内容层入场过渡结束的那一帧
+     （两处读同一组令牌），所以状态机可以用 @after-enter 收尾，不需要任何 JS 计时器。
+
+     曲线在这里换成 --motion-ease-out，不用闭锁那条 --motion-ease-feed：面板起步时尾边还在屏外
+     （盖住时两侧各留了余量，再加上斜切），要走一小段才进屏。起步慢的曲线会让这一小段
+     变成「停留结束了、屏幕却还不动」的一段空等；起步快的曲线让尾边在停留结束的下一两帧
+     就进屏，紧接着路由牌的退场，前后才接得上。
+     （曲线在整条规则里只写这一处，两层共用 —— 两层的曲线不同，距离就会在途中改变。）
+
+     落点必须**显式写出来**：基类的落点在来处那一侧的屏外，滑出要去另一侧。 */
+  .route-veil[data-phase='in'] .route-veil__under,
+  .route-veil[data-phase='in'] .route-veil__blade {
     transition-duration: var(--veil-part);
+    transition-timing-function: var(--motion-ease-out);
     transition-delay: var(--veil-hold);
   }
 
-  .route-veil[data-phase='in'] .route-veil__wipe {
-    transform: translate3d(100%, 0, 0) skewX(var(--motion-route-wipe-skew));
+  .route-veil[data-phase='in'] .route-veil__blade {
+    transform: translate3d(calc(var(--veil-dir) * 112%), 0, 0)
+      skewX(calc(var(--veil-dir) * var(--motion-route-wipe-skew)));
   }
 
-  .route-veil[data-phase='in'] .route-veil__wipe-under {
-    transform: translate3d(calc(100% - var(--motion-route-wipe-lead)), 0, 0)
-      skewX(var(--motion-route-wipe-skew));
+  /* 黄层的落点比闸板少一个 lead：起步时它就落后一个 lead，落点也少一个 lead，
+     走过的路程才与闸板一样长。落点写成和闸板一样的话，它会多走一个 lead，
+     黄边越走越窄，到屏外时两块板又重合了。 */
+  .route-veil[data-phase='in'] .route-veil__under {
+    transform: translate3d(calc(var(--veil-dir) * (112% - var(--motion-route-wipe-lead))), 0, 0)
+      skewX(calc(var(--veil-dir) * var(--motion-route-wipe-skew)));
   }
 
-  /* 读数层：一个**固定在屏幕上的版面**，不跟面板走。
-     跟过一版（位移与面板锁相、看起来是印在板上的字），问题是那一趟横穿全屏的大位移
-     和面板绑死：读数什么时候看清、能停多久，全被面板的行程决定。现在它自己只做一次
-     轻微滑动 + 淡入淡出，长度就是停留，于是停留可以按"读一行字要多久"单独定。 */
+  /* 路由牌：一个**固定在屏幕上的版面**，不跟闸板走 —— 它什么时候能读清、能停多久，
+     不被闸板的行程绑死。
+     明暗与那一点顺势的位移走 transition 而不是 animation：过渡永远从**当前值**接着走，
+     重入时牌不会从「已经退干净」一步跳回半亮（见下面重入那一条）。 */
   .route-veil__hud {
     position: absolute;
     inset: 0;
     overflow: hidden;
+    transition:
+      opacity var(--veil-hud-out) var(--motion-ease-in-out),
+      transform var(--veil-hud-out) var(--motion-ease-in-out);
   }
 
-  /* 中心读数：横竖都在正中。读数占着屏幕中心这件事，是那条 2px 套准线被删掉的原因
-     （横贯全宽走 50%，必然从字中间穿过去）。 */
+  /* 路由牌在停留的**最后一段**退场，退干净了面板才开始滑出：它必须在尾边进屏之前走干净，
+     否则字会浮在正在露出的新页面上。滑出用的是起步很快的曲线，尾边从屏外进到中线只要几十毫秒，
+     等「跟着面板一起走」是来不及的 —— 牌得先走。
+     延迟 = 停留 − 退场时长：停留的前一段留给「读完」。牌是闭锁那一段装配的，盖严后不久才成形，
+     相位一进停留就退，等于刚装好就撤；排在最后，退场一结束面板正好起步，中间不留一段空黑。
+     前提是 --veil-hud-out 不长于 --veil-hold（两档都满足）：长了的话退场会提前起跑，读的时间被吃掉。
+     位移只有一小步、顺着行进方向：读作被面板「带走」，明暗才是主角。 */
+  .route-veil[data-phase='in'] .route-veil__hud {
+    opacity: 0;
+    transform: translate3d(calc(var(--veil-dir) * 28px), 0, 0);
+    transition-delay: calc(var(--veil-hold) - var(--veil-hud-out));
+  }
+
+  /* 重入（滑出到一半又点了一次导航）：牌早已退干净，屏上却还有半页是露出来的新页。
+     牌要等面板重新盖严才能回来 —— 面板原路合回来正好用 --veil-gate（重入不留空拍），
+     所以把回程推迟这么久。不推的话，牌会在点下去的那一帧从透明弹回半亮，字压在露出来的半页上。
+     闭锁途中被打断的那一种（相位没变、牌还亮着）不受影响：不透明度没有要变的目标值，
+     这条延迟根本用不上。 */
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__hud {
+    transition-delay: var(--veil-gate);
+  }
+
+  /* 中心读数：横竖都在正中。 */
   .route-veil__read {
     position: absolute;
     inset: 0;
@@ -2158,14 +2983,14 @@
     justify-content: center;
     gap: 16px;
     padding: 0 32px;
-    /* 面板扫过来的那一段（出相位）里它必须是**看不见**的：它现在固定居中，
-       而那时屏幕右半边还是页面，字压上去就是"图形压在内容上"。 */
+    /* 闸板合过来的那一段里它必须是**看不见**的：它固定居中，
+       而那时屏幕还有一半是页面，字压上去就是「图形压在内容上」。 */
     opacity: 0;
   }
 
   /* 警戒线：就地改写 --hazard-ink 为荧光黄 —— 面板是暗的，而 .hazard 通用那档
-     34% 前景色条纹铺上去是灰的，"警戒"那点意思就没了。
-     它是一条 132×6 的标记，不是铺满的背景：.hazard 那条"不做背景装饰"的规矩仍然成立。 */
+     34% 前景色条纹铺上去是灰的，「警戒」那点意思就没了。
+     它是一条 132×6 的标记，不是铺满的背景。 */
   .route-veil__hazard {
     --hazard-ink: var(--primary);
 
@@ -2173,10 +2998,58 @@
     height: 8px;
   }
 
-  /* 英文引导行。它读起来要是一块"标签"而不是一个词，所以字距拉到 .34em；
+  /* 轨迹：起点编号 → 铺过去的线 → 终点编号。终点是实心琥珀块 —— 它是这块牌上唯一「落定」的东西。 */
+  .route-veil__trace {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .route-veil__node {
+    padding: 3px 8px 2px;
+    border: 1px solid var(--veil-hairline);
+    font-family: var(--stack-mono);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    color: var(--veil-ink-code);
+  }
+
+  .route-veil__node--to {
+    border-color: var(--primary);
+    background-color: var(--primary);
+    color: var(--veil-mat);
+  }
+
+  .route-veil__trace-line {
+    position: relative;
+    width: clamp(48px, 8vw, 120px);
+    height: 1px;
+    background-image: repeating-linear-gradient(
+      90deg,
+      var(--veil-hairline) 0 3px,
+      transparent 3px 8px
+    );
+  }
+
+  /* 轨迹的实线从起点那一侧铺向终点：往前走从左铺，往回走从右铺。 */
+  .route-veil__trace-line::after {
+    position: absolute;
+    inset: 0;
+    background-color: var(--primary);
+    content: '';
+    transform: scaleX(0);
+    transform-origin: calc((1 - var(--veil-dir)) / 2 * 100%) 50%;
+  }
+
+  .route-veil[data-phase='out'] .route-veil__trace-line::after {
+    animation: veil-trace-fill calc(var(--veil-gate) * 0.7) var(--motion-ease-out)
+      calc(var(--veil-tag) + var(--veil-gate) * 0.18) both;
+  }
+
+  /* 英文引导行。它读起来要是一块「标签」而不是一个词，所以字距拉到 .32em；
      字距会在最后一个字后面留一份空白、整行看着偏左，补等量负边距拉回中线。
-     颜色走 --veil-ink-code 而不是 --secondary：面板恒为暗底，
-     浅色的 --secondary 铺上去只有约 3.85:1，小字不达 WCAG AA。见 tokens.css。 */
+     颜色走 --veil-ink-code 而不是 --secondary：面板恒为暗底，浅色的 --secondary 小字不达 AA。 */
   .route-veil__hud-lead {
     font-family: var(--stack-mono);
     font-size: 14px;
@@ -2186,9 +3059,6 @@
     color: var(--veil-ink-code);
   }
 
-  /* 页名与代号同排、按基线对齐：页名（中文、标题字、荧光黄）是主角，代号是它的编号。
-     窄屏放不下这一排时让它换行（页名一行、代号一行），而不是砍掉哪一个 ——
-     两个都是信息，挤着读不出来的才该砍。 */
   .route-veil__hud-line {
     display: flex;
     flex-wrap: wrap;
@@ -2203,7 +3073,7 @@
     font-weight: 700;
     letter-spacing: 0.12em;
     margin-right: -0.12em;
-    /* 巨词是主角，中文页名退为纸白注记；琥珀只留给斜梁与编号块。 */
+    /* 巨词是主角，中文页名退为纸白注记；琥珀只留给斜梁与终点块。 */
     color: var(--background);
   }
 
@@ -2215,8 +3085,7 @@
     color: var(--veil-ink-code);
   }
 
-  /* 巨词 + 骑字斜梁：中场的视觉主体，中文页名只作注记。
-   * 整个组合仍由原有的 read 动画负责，不增加一段中场等待。 */
+  /* 巨词 + 骑字斜梁：中场的视觉主体，中文页名只作注记。 */
   .route-veil__word-wrap {
     position: relative;
     display: inline-flex;
@@ -2227,15 +3096,28 @@
   .route-veil__word {
     position: relative;
     z-index: 1;
+    display: flex;
     max-width: 94vw;
     font-family: var(--stack-heading);
     font-size: clamp(56px, 12vw, 190px);
     font-weight: 700;
     line-height: 0.94;
-    letter-spacing: 0.04em;
     color: var(--background);
     text-transform: uppercase;
     white-space: nowrap;
+  }
+
+  /* 巨词按字拆开，装配时逐字落上去。拆成一个个行内块之后 letter-spacing 不再作用于
+     字与字之间，用外边距把那一份字距补回来；空格也占一格（不折叠），词与词之间才是空的。 */
+  .route-veil__word i {
+    display: inline-block;
+    margin-right: 0.04em;
+    font-style: normal;
+    white-space: pre;
+  }
+
+  .route-veil__word i:last-child {
+    margin-right: 0;
   }
 
   .route-veil__beam {
@@ -2247,25 +3129,13 @@
     height: 34%;
     background-color: var(--primary);
     clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 0 100%);
-    transform: scaleX(1);
-    transform-origin: left center;
+    transform: scaleX(0);
+    /* 斜梁从行进方向那一侧展开：往前走从左往右，往回走从右往左。 */
+    transform-origin: calc((1 - var(--veil-dir)) / 2 * 100%) center;
   }
 
-  .route-veil__hud-chip {
-    align-self: center;
-    padding: 4px 9px 3px;
-    font-size: 15px;
-    letter-spacing: 0.12em;
-    color: var(--veil-mat);
-    background-color: var(--primary);
-  }
-
-  /* 右下角：三角阵列 + 协议号。**位置对着页面自己的水印大字**（那份也是右下角贴边的
-     巨号编号），所以面板盖住的那一帧，这里正好是原本放大数字的地方 ——
-     换场读起来是"同一块版面上的装饰换了内容"，而不是凭空冒出一组图案。
-     窄屏那一档对不上，是有意的：学生端窄屏的右下角被底部标签栏占着，水印让到栏上方
-     （见上面的 .watermark），而这一层是全屏覆盖，盖住的那一帧连栏一起盖了 ——
-     真正的屏幕角落在这时候是空的，三角就该压在角上。 */
+  /* 右下角：三角阵列 + 协议号。**位置对着页面自己的水印大字**，所以闸板盖住的那一帧，
+     这里正好是原本放大数字的地方 —— 换场读起来是「同一块版面上的装饰换了内容」。 */
   .route-veil__corner {
     position: absolute;
     right: 32px;
@@ -2285,10 +3155,8 @@
   }
 
   /* 三角阵列：两行 × 四格，**第七格刻意空着**。
-     排满八格是一块图案；空一格才读得出"这是数据阵列里没点亮的那一格"，
-     而不是一条装饰花边 —— 空的那一格是这组三角里唯一有信息的一格。
-     几何用 clip-path 画、不用「◣」这个字形：那个码位的形状与基线随平台字体变，阵列会歪；
-     clip-path 在任何 DPR 下都是同一个下左三角。 */
+     排满八格是一块图案；空一格才读得出「这是数据阵列里没点亮的那一格」。
+     几何用 clip-path 画、不用「◣」这个字形：那个码位的形状与基线随平台字体变，阵列会歪。 */
   .route-veil__tri {
     display: grid;
     grid-template-columns: repeat(4, 40px);
@@ -2306,34 +3174,68 @@
     background-color: transparent;
   }
 
-  /* 读数的进出**与面板的滑动同时**，不再等"盖死"那一拍：
-     出相位它跟着面板一起进来（淡入 + 14px 滑动，方向与面板一致，读起来是"边扫过、字浮出"），
-     入相位它跟着面板一起退走。两段各自挂在所在相位的时长上 —— 进场用 --veil-gate、
-     退场用 --veil-part —— 所以关键帧里的百分比永远是"这一次滑动内部的切分"，
-     改令牌不用回来动这里，也不存在动画与相位各跑一套时钟的错位。
-     三角阵列与协议号各晚 8% 起步：两块错开两帧，是同一块版面在自检，不是排队进场。 */
-  .route-veil[data-phase='out'][data-run='first'] .route-veil__word {
-    animation: veil-word-in var(--veil-gate) var(--motion-ease-out) var(--veil-latch) both;
-  }
-
-  .route-veil[data-phase='out'][data-run='first'] .route-veil__beam {
-    animation: veil-beam-in calc(var(--veil-gate) * 0.6) var(--motion-ease-out)
-      calc(var(--veil-latch) + var(--veil-gate) * 0.25) both;
-  }
-
+  /* ── 路由牌的节拍（都挂在闸板合上来的那一段里，读各自的时长令牌）────────────
+   * 闭锁在点下导航的那一刻就起手（见 composables/route-veil.ts 的 arm）。闸板的前缘合到
+   * 屏幕中线大约在 --veil-gate 的一半（--veil-tag），路由牌从那一刻开始装配 ——
+   * 它正好在闸板的后面逐件落上去：再早，字会亮在还没盖住的半屏页面上；
+   * 再晚，盖严之后才慢慢出来，停留就全花在「等它出来」上。
+   * 每一段各自的时长是 --veil-gate 的一个比例，所以换档（子页 / 外壳）不用回来改这里。
+   * 整块牌先放出来（外层只管明暗），里头每一件各有自己的进场 —— 外层若也做位移，
+   * 里头那些动作会被拖成同一团，看不出「逐件落上去」。 */
   .route-veil[data-phase='out'] .route-veil__read {
-    animation: veil-read-in var(--veil-gate) var(--motion-ease-out) var(--veil-latch) both;
+    animation: veil-read-in var(--veil-gate) linear var(--veil-latch) both;
   }
 
   .route-veil[data-phase='out'] .route-veil__corner {
-    animation: veil-read-in var(--veil-gate) var(--motion-ease-out)
+    animation: veil-read-in var(--veil-gate) linear
       calc(var(--veil-latch) + var(--veil-gate) * 0.08) both;
   }
 
-  /* 打断（连点导航）时走另一条：读数**已经在屏幕上亮着了**，再演一遍"从零浮现"
-     就是一次肉眼可见的闪。这里换成"重新对准" —— 从半亮起、很快回到满亮，
-     文字在同一个动作里换成新的目标页（retarget 已经把 target 改写过了）。
-     三角阵列晚一点点，与正常进场保持同一条节奏；特异性比上面那条高，所以自然胜出。 */
+  /* 警戒线在盖着的整段时间里一直在走：路由提交得慢时（页面块要现取），牌装配完到换手
+     之间会空出一段，这段时间屏幕上不能是一件完全静止的东西。 */
+  .route-veil[data-phase='out'] .route-veil__hazard {
+    animation: veil-hazard-march var(--motion-dur-march) linear infinite;
+  }
+
+  /* 首次合上来：巨词逐字落上去（从行进方向浮入并抬起），斜梁随后垫到字的脚下，
+     中文页名像落章一样压下去，三角阵列一格一格点亮。 */
+  .route-veil[data-phase='out'][data-run='first'] .route-veil__word i {
+    animation: veil-letter-in var(--veil-gate) var(--motion-ease-clamp)
+      calc(var(--veil-tag) + var(--letter-i) * var(--motion-step) * 0.5)
+      both;
+  }
+
+  .route-veil[data-phase='out'][data-run='first'] .route-veil__beam {
+    animation: veil-beam-in calc(var(--veil-gate) * 0.7) var(--motion-ease-out)
+      calc(var(--veil-tag) + var(--veil-gate) * 0.3) both;
+  }
+
+  .route-veil[data-phase='out'] .route-veil__hud-title {
+    animation: veil-stamp calc(var(--veil-gate) * 0.6) var(--motion-ease-clamp)
+      calc(var(--veil-tag) + var(--veil-gate) * 0.42) both;
+  }
+
+  /* 三角阵列：先一格一格点亮；全部点亮之后不就此定住，而是按格序轮流暗一下 ——
+     停留不管拖到多长，这块牌读起来都是「仪器在读数」，不是一张静止的图。
+     第二条动画的延迟比该格点亮完的那一刻还晚，所以它不会盖住进场：
+     两条动画都改 opacity，同时生效时列表里靠后的赢，错开起跑就各管各的一段。 */
+  .route-veil[data-phase='out'][data-run='first'] .route-veil__tri > i {
+    animation:
+      veil-cell-in var(--veil-gate) var(--motion-ease-out)
+        calc(
+          var(--veil-tag) + var(--veil-gate) * 0.12 +
+          var(--tri-i) * var(--motion-step) * 0.5
+        )
+        both,
+      veil-cell-scan var(--motion-dur-patrol) ease-in-out
+        calc(var(--veil-tag) + var(--veil-gate) * 2.12 + var(--tri-i) * var(--motion-dur-patrol) / 8)
+        infinite;
+  }
+
+  /* 打断（换场还没演完又点了一次）时走另一条：牌**已经在屏幕上亮着了**，再演一遍「从零浮现」
+     就是一次肉眼看得见的闪。这里换成「重新对准」—— 从半亮起、很快回到满亮，
+     文字在同一个动作里换成新的目标（retarget / arm 已经把 target 改写过了）；
+     已经亮着的巨词与页名不重播，只有轨迹线对着新的起终点重新铺一次。 */
   .route-veil[data-phase='out'][data-run='re'] .route-veil__read {
     animation: veil-read-resync calc(var(--veil-gate) * 0.3) var(--motion-ease-out) both;
   }
@@ -2343,19 +3245,48 @@
       calc(var(--veil-gate) * 0.06) both;
   }
 
-  .route-veil[data-phase='in'] .route-veil__read {
-    animation: veil-read-out var(--veil-part) var(--motion-ease-out) var(--veil-hold) both;
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__word i,
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__hud-title {
+    animation: none;
   }
 
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__beam {
+    animation: none;
+    transform: none;
+  }
+
+  .route-veil[data-phase='out'][data-run='re'] .route-veil__tri > i {
+    animation: veil-cell-scan var(--motion-dur-patrol) ease-in-out calc(var(--tri-i) * var(--motion-dur-patrol) / 8) infinite;
+  }
+
+  /* 入相位：牌上不再挂任何进场动画，各件直接停在**装配完成**的样子上，
+     整块的退场交给外层 .route-veil__hud 那一条过渡。
+     少了这一组，进场动画一撤，各件会弹回各自的静止样式（读数透明、斜梁宽度为零、轨迹线空着），
+     牌会在相位切换的那一帧凭空消失 —— 停留的后半段里，屏幕上就只剩一块什么都没有的黑板。 */
+  .route-veil[data-phase='in'] .route-veil__read,
   .route-veil[data-phase='in'] .route-veil__corner {
-    animation: veil-read-out var(--veil-part) var(--motion-ease-out)
-      calc(var(--veil-hold) + var(--veil-part) * 0.08) both;
+    opacity: 1;
   }
 
+  .route-veil[data-phase='in'] .route-veil__beam,
+  .route-veil[data-phase='in'] .route-veil__trace-line::after {
+    transform: none;
+  }
   /* 窄屏：页名仍保留大标题，只按视口收小；代号与角标退到下一层。 */
   @media (max-width: 640px) {
     .route-veil__read {
       padding: 0 20px;
+    }
+    .route-veil__trace {
+      gap: 8px;
+    }
+    .route-veil__node {
+      padding: 2px 6px 1px;
+      font-size: 13px;
+      letter-spacing: 0.12em;
+    }
+    .route-veil__trace-line {
+      width: 40px;
     }
     .route-veil__hud-lead {
       font-size: 12px;
@@ -2393,10 +3324,10 @@
     }
   }
 
-  /* 触屏：发光半径收一档。390px 宽的屏上 12px 的柔和光晕会糊成一片，
-     8px 才看得出「是一条边在发光」而不是「屏幕上有一团黄」。 */
+  /* 触屏：发光半径收一档。390px 宽的屏上 12px 的柔和光晕会糊成一片。 */
   @media (hover: none) {
-    .route-veil__wipe::before {
+    .route-veil[data-phase='out'] .route-veil__blade::before,
+    .route-veil[data-phase='out'] .route-veil__blade::after {
       box-shadow: 0 0 8px 0 var(--veil-accent-tint);
     }
   }
@@ -2404,14 +3335,15 @@
 
 /* ══ 开屏层的出场 ══════════════════════════════════════════════════
  * 开屏层的结构与它自己的样子写在 index.html 里（它必须在样式表之前就能画出来），
- * **只有出场这一段在这儿** —— 因为出场必须与换场面板是同一件事：一块宽出两侧的
- * 斜切面板单向穿过屏幕，黄层殿后一个 --motion-route-wipe-lead。写在这里才读得到
- * 那几支令牌；两处各写一份的话，斜角与时长迟早对不上，而「启动的最后一下和一次
- * 切页不是同一个动作」这件事，看的人是能感觉出来的。
+ * **只有出场这一段在这儿** —— 因为它读得到那几支令牌。开屏层是机器自己的幕布，
+ * 出场是「一块宽出两侧的斜切面板单向穿过屏幕，黄层殿后一个 --motion-route-wipe-lead」，
+ * 与换场让开新页的那一下是同一个动作（换场那边是闸板加黄层，见 .route-veil__under）：
+ * 斜角、时长与曲线取自同一组令牌，所以「开机的最后一下」与「切一次页的后半段」
+ * 读起来出自同一台机器。页面的装配在它开始让开的那一刻起步
+ * （见 RouteTransition.vue 的首屏装配），与换场里的装配同一个节拍。
  *
- * 节拍与换场同构：先一拍，再让面板走。换场那一拍是 --veil-latch（留给"旧页先自己
- * 淡掉一点"），这里那一拍是读数退场。面板让开用的是换场的**入相位**那一段
- * （--motion-dur-route-enter）：开屏层本来就是"盖着"的状态，它只需要让开。
+ * 节拍：先一拍，再让面板走。这一拍是读数退场。面板让开用换场的滑出时长与曲线
+ * （--motion-dur-route-enter / --motion-ease-out）：两处都是同一块板走完一屏。
  */
 .boot__mat,
 .boot__under {
@@ -2444,7 +3376,7 @@
 }
 
 /* 黄层比黑层少走一个 --motion-route-wipe-lead，于是它殿后：黑层让开的每一寸里，
-   最先露出来的都是那条黄边（与换场入相位、回执条同一条规矩：黄带先进后出）。 */
+   最先露出来的都是那条黄边（与换场的滑出、回执条同一条规矩：黄带先进后出）。 */
 .boot[data-phase='exit'] .boot__under {
   transform: translate3d(calc(100% - var(--motion-route-wipe-lead)), 0, 0)
     skewX(var(--motion-route-wipe-skew));
@@ -2604,20 +3536,135 @@
   }
 }
 
-/* 读数进场。前 14% 是**故意空着的**：面板的斜边从左边扫过来，大约在这一刻掠过屏幕中线，
- * 字在这之后才浮出，才不会先在还没盖住的右半屏上亮起来（那是"图形压在内容上"）。
- * 30% 之后就一直是满不透明，正好接上停留那一段。位移只有 14px 且与面板同向：
- * 它是"贴上去的一张读数"，不是又一次横扫。 */
-/* 巨词只沿纵向归位，斜梁只沿横向展开；不用字距或裁剪动画制造额外重绘。 */
-@keyframes veil-word-in {
-  0%,
-  18% {
+/* ── 装配的关键帧（.route-assembling 那一节用）────────────────────────────
+ * 终点一律 transform: none（理由见 base.css 装配一节的约束）。 */
+@keyframes asm-rack-in {
+  from {
     opacity: 0;
-    transform: translate3d(0, 0.12em, 0);
+    transform: translate3d(0, 14px, 0);
   }
-  100% {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes asm-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes asm-rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes asm-slide-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes asm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes asm-beam-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* 巨题的字落进字模：从上方压下来，咬合曲线让它过冲一点点再坐实。 */
+@keyframes asm-unit-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -0.32em, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 减少动效下装配退成一次淡入：位移全部去掉、延迟全部归零。
+   必须在 @layer 之外加 !important —— 与上面那条 `* { animation-duration: .001ms !important }`
+   的全局兜底之间只比特异性，而装配那几条规则在 @layer utilities 里（层内规则输给无层级规则）。 */
+@media (prefers-reduced-motion: reduce) {
+  .route-assembling .page-head .title-eyebrow,
+  .route-assembling .page-head .page-title__unit,
+  .route-assembling .page-head__desc,
+  .route-assembling .page-head__actions,
+  .route-assembling .page-head__foot > *,
+  .route-assembling .asm-block,
+  .route-assembling .n-data-table-tbody .n-data-table-tr {
+    animation: motion-enter-fade var(--motion-dur-fast) var(--motion-ease-out) !important;
+    animation-delay: 0ms !important;
+    transform: none !important;
+  }
+
+  /* 两条「画出来」的线没有淡入的等价物（它们本来就是终态的宽度），直接给终态。 */
+  .route-assembling .page-head .title-beam,
+  .route-assembling .page-head__foot .scan-rule {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+
+/* ── 换场的关键帧 ──────────────────────────────────────────────────────────
+ * 关键帧里的 var() 取自**正在做这段动画的元素**，所以 --veil-dir（挂在 .route-veil 上、
+ * 往下继承）在关键帧里读得到：位移一律写成「方向 × 幅度」，往回走时自动镜像，
+ * 不必为两个方向各写一套关键帧。
+ * 透明度只做「出现」与「消失」，亮度不反过来跳 —— 落上去的字从不亮到亮、退场时从亮到不亮，
+ * 中间没有第二次反向，所以不构成频闪。 */
+
+/* 巨词的字母：从行进方向的那一侧浮入，同时向上抬起坐进字模。 */
+@keyframes veil-letter-in {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--veil-dir) * -0.22em), 0.14em, 0);
+  }
+  to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 落章：中文页名从略大处压下来，过冲一点点再坐实（曲线取 --motion-ease-clamp）。 */
+@keyframes veil-stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 
@@ -2630,27 +3677,55 @@
   }
 }
 
-@keyframes veil-read-in {
-  0%,
-  14% {
-    opacity: 0;
-    transform: translate3d(-14px, 0, 0);
+@keyframes veil-trace-fill {
+  from {
+    transform: scaleX(0);
   }
-  30%,
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+  to {
+    transform: scaleX(1);
   }
 }
 
-/* 读数退场。与面板退场同时开始，14% 内退干净 —— 面板的尾边回到屏幕中线大约就在那一刻，
- * 再晚就会留下一段"字浮在新页面上"。 */
-/* 读数"重新对准"（连点打断时用）。起点不是 0 而是 0.35：字本来就在那儿，
- * 要换的只是目标与落位，所以它只淡一下、不上浮。 */
+/* 三角阵列的单格：点亮时从大处收拢到位（像指示灯从辉光收成一点）。 */
+@keyframes veil-cell-in {
+  from {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 点亮之后的轮巡：每格在一个周期里只暗一下，相邻两格错开八分之一个周期。 */
+@keyframes veil-cell-scan {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* 整块牌的明暗：前一段空着，等闸板的前缘压过屏幕中线；之后只做一次淡入。 */
+@keyframes veil-read-in {
+  0%,
+  44% {
+    opacity: 0;
+  }
+  78%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 「重新对准」：牌本来就在那儿，要换的只是目标，所以只淡一下、不重演进场。 */
 @keyframes veil-read-resync {
   from {
     opacity: 0.35;
-    transform: translate3d(-6px, 0, 0);
+    transform: translate3d(calc(var(--veil-dir) * -6px), 0, 0);
   }
   to {
     opacity: 1;
@@ -2658,19 +3733,13 @@
   }
 }
 
-@keyframes veil-read-out {
-  0% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  14%,
-  100% {
-    opacity: 0;
-    transform: translate3d(14px, 0, 0);
+/* 警戒线行进：斜纹是 45°、周期 6px，背景沿对角线挪 6/√2 像素正好回到同一格花纹，
+   所以首尾相接、循环无缝。 */
+@keyframes veil-hazard-march {
+  to {
+    background-position: 4.243px 4.243px;
   }
 }
-
-
 /* 尊重系统的减少动效设置 —— 与旧前端的可访问性约定保持一致 */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -2742,13 +3811,13 @@
  */
 @media (prefers-reduced-motion: reduce) {
   /* 位移与扫掠类动作**整层撤掉**，不是变慢。
-     一块横扫全屏的暗面板同时踩两类风险：它是「大面积平移」（前庭触发器），
+     一排横扫全屏的暗闸板同时踩两类风险：它是「大面积平移」（前庭触发器），
      又是一次全屏亮度反转（闪阈）。对这类元素，减少动效的正确降级是让它不存在，
-     而不是把同样的动作放慢 —— 放宽慢的一秒比没有过渡更难接受。
-     display:none 在这里安全：这些层本来就不该动，覆盖层里唯一需要保留的信息（读数）
-     挂在 .route-veil__hud 上。 */
-  .route-veil__wipe,
-  .route-veil__wipe-under {
+     而不是把同样的动作放慢 —— 放慢的一秒比没有过渡更难接受。
+     display:none 在这里安全：闸板本来就不该动，覆盖层里唯一需要保留的信息（路由牌）
+     挂在 .route-veil__hud 上。殿后的黄层同样撤掉：它只为滑出而存在，没有滑出就没有它。 */
+  .route-veil__blades,
+  .route-veil__under {
     display: none !important;
   }
 
@@ -2768,14 +3837,47 @@
     opacity: 0 !important;
   }
 
-  /* 读数不参与扫掠：面板整层不出现，它只是跟着整层的明暗一起到位、一起退走。
-     这里必须显式关掉动画 —— 读数在减少动效下是这一层**唯一**的信息，不能连坐吃掉。 */
+  /* 路由牌不参与扫掠：闸板整层不出现，它只是跟着整层的明暗一起到位、一起退走。
+     这里必须逐件显式关掉动画并交还终态 —— 进场动画各自带着「从透明起」「从零宽起」的起点，
+     只关掉外层那一条的话，字与斜梁会停在各自的关键帧第一帧上，牌就成了半张。
+     路由牌在减少动效下是这一层**唯一**的信息，不能连坐吃掉。 */
+  .route-veil__hud,
   .route-veil__read,
   .route-veil__corner,
-  .route-veil__word,
-  .route-veil__beam {
+  .route-veil__hazard,
+  .route-veil__word i,
+  .route-veil__hud-title,
+  .route-veil__tri > i {
     animation: none !important;
+  }
+
+  /* 外层那一条退场平时是一条过渡：这里整条关掉，并把牌钉在满亮。
+     不关的话，入相位那条规则会让它按原定的延迟与时长淡出 —— 整层自己已经在淡出，
+     牌再先横着飞走就是两段动作；不钉的话，过渡一关它就当帧变成透明，牌在停留刚开始时消失。 */
+  .route-veil__hud {
     opacity: 1 !important;
+    transition: none !important;
+  }
+
+  .route-veil__read,
+  .route-veil__corner,
+  .route-veil__word i,
+  .route-veil__hud-title,
+  .route-veil__tri > i {
+    opacity: 1 !important;
+  }
+
+  .route-veil__hud,
+  .route-veil__word i,
+  .route-veil__hud-title,
+  .route-veil__tri > i {
+    transform: none !important;
+  }
+
+  .route-veil__beam,
+  .route-veil__trace-line::after {
+    animation: none !important;
+    transform: none !important;
   }
 
   /* 内容层：位移去掉，时长换成一档慢的，并且**显式把 delay 归零** ——
@@ -2818,9 +3920,25 @@
 .n-popover,
 .n-popover-shared,
 .n-message,
-.n-modal,
 .n-drawer {
   border: 1px solid var(--border) !important;
+}
+
+/* 弹窗的框用墨线的最高档：它是一张压在页面上的「文书」，与登录卡、指标格同一副框。
+   （与上面那条分开写：同属性的两条 !important 之间只比特异度，.n-modal 这条更高。） */
+.n-modal {
+  border: 1px solid var(--border-strong) !important;
+}
+
+/* 弹窗在窄屏上不贴视口两缘。
+ * Naive 的弹窗是一张「宽度 100%」的卡，由各个调用处自己的 max-w 限宽 ——
+ * 视口比那个限宽还窄的时候，卡就是整条视口那么宽，左右框线压在屏幕边上
+ * （320 宽的「找回密码」，边距是零）。
+ * 边距加在**装它的容器**上，不去动弹窗自己的宽度：宽度上有调用处写的行内样式
+ * （收付款二维码那张按视口宽定），在弹窗上写带 !important 的宽度会把它盖掉。 */
+.n-modal-scroll-content {
+  padding-right: 16px !important;
+  padding-left: 16px !important;
 }
 
 /* ══ 弹层细节（2026-11 打磨批）══════════════════════════════════
@@ -2859,6 +3977,22 @@
   background: var(--primary);
   transform: skewX(-18deg);
   content: '';
+}
+
+/* 标题前只留**一个**记号，留的是上面那枚平行四边形 —— 它是这套语言自己的标题记号
+ * （与 StageHead 的斜切块、页头的编号块同族）。
+ * 图标让位，分两种：
+ *   · Naive 确认框自带的类型图标（警告圈 / 叉）：整个撤掉。它和琥珀块并排出现过，
+ *     一个标题前两个记号。轻重与该做什么由正文和按钮说，不靠一个通用图标的颜色。
+ *   · 某个弹窗自己放进标题槽的图标（比如 QQ 引导那张卡）：那一个标题里图标本身
+ *     就是记号，这时让平行四边形让位 —— :has(svg) 只认「标题里带了图」的这一种，
+ *     没带图的照旧出琥珀块。:has 不被支持时两个都出，只是退回原样，不会更坏。 */
+.n-dialog .n-dialog__icon {
+  display: none !important;
+}
+.n-modal .n-card-header__main:has(svg)::before,
+.n-dialog .n-dialog__title:has(svg)::before {
+  display: none;
 }
 
 /* 头部分隔用发丝线而不是 Naive 默认的实线：弹窗内部的分层要「轻一度」 */
@@ -3048,6 +4182,59 @@
   opacity: 1 !important;
 }
 
+/* 禁用的次级 / 三级 / 四级按钮：Naive 把这三类的「禁用色」与常态写成同一支
+ * （secondary 的禁用底就是 colorSecondary、字就是常态字色；tertiary / quaternary 同理），
+ * 主题层表达不了「禁用要退一档」—— 表格里那排灰字小动作按钮，禁用前后一模一样。
+ * 只能在元素上改写它自己的变量。变量是 Naive 写在**行内 style** 上的，
+ * 所以这里必须 !important 才压得住（样式表里的 important 赢过行内的非 important）。
+ * 禁用 = 「那件东西退掉，只剩一行退了一档的字」：面透明（与禁用的输入框同一个规矩）、
+ * 字三级墨。tertiary / quaternary 没有类钩子选不中，但它们的禁用底本来就取自常态底，
+ * 字色一退就已经分得开。 */
+.n-button--disabled {
+  --n-text-color-disabled: var(--text-tertiary) !important;
+}
+.n-button--disabled.n-button--secondary {
+  --n-color-disabled: transparent !important;
+}
+
+/* 键盘焦点：Naive 把 .n-button 的 outline 关了，改用「聚焦配色」表示焦点。
+ * 可次级按钮的聚焦配色只是边框转古铜 —— 与悬停一模一样，键盘用户分不出
+ * 「鼠标正指着」和「焦点在这里」。补一圈 2px 外环。
+ * 主按钮不在此列：它带 clip-path，外侧会被裁掉，环画在内侧（@layer 里那条）。 */
+.n-button:not(.n-button--primary-type):focus-visible {
+  outline: 2px solid var(--focus-ink, var(--accent-text));
+  outline-offset: 2px;
+}
+
+/* 禁用的下拉选择与单选按钮：与禁用的输入框同一个规矩 —— **比可用的更轻**。
+ * 可用 = 墨框，禁用 = 发丝框 + 不铺面。
+ * 下拉选择的禁用框在这里补，是因为 Naive 的 InternalSelection 主题根本没有
+ * borderDisabled 这个键（写进 theme/naive.ts 不报错，只是被静默忽略）；
+ * 单选按钮的边框颜色 Naive 也不分禁用与否。
+ *
+ * ⚠️ 单选按钮（分段控件）是个例外，它的框**不能退**：
+ * 一排单选按钮共用一圈外框 —— 每一段只画自己的上、下两条线，最左与最右两段各再画一条竖线，
+ * 段与段之间的竖线是另外插进来的分隔件（.n-radio-group__splitor）。
+ * 把禁用那一段的线换成发丝色，整排的上下两条线就会在那里断开。
+ * 所以禁用的段只做两件事：不铺面、分隔件退成发丝色；段自己的线原样保留，
+ * 「不可选」由字色退一档（下面那条）和没有悬停回应来表达。 */
+.n-base-selection--disabled .n-base-selection__border {
+  border-color: var(--border-subtle) !important;
+}
+.n-radio-button--disabled {
+  background-color: transparent;
+}
+.n-radio-group__splitor--disabled {
+  background-color: var(--border-subtle) !important;
+}
+
+/* 墨面表头里的排序 / 筛选小图标：Naive 给它们取的是**单元格**的文字色（深墨），
+ * 铺在墨面表头上会直接消失。表头的字色只管列名，管不到这两件。 */
+.n-data-table-th .n-data-table-sorter,
+.n-data-table-th .n-data-table-filter {
+  color: var(--on-ink-muted) !important;
+}
+
 /* primary 的「无底」变体（quaternary / ghost / text）：Naive 把文字与图标也染成
  * primaryColor —— 荧光黄压浅底只有约 1.1:1（tokens.css 的分工红线：primary 只做
  * 能承载深色内容的「面」，从来不当字用）。
@@ -3062,6 +4249,16 @@
 .btn-accent-ink:active,
 .btn-accent-ink:focus {
   color: var(--accent-text) !important;
+}
+/* ……但它禁用的时候要退回去。上面那条带 !important，会盖过禁用配色的字：
+   「计费」「归入服务」在不能点的时候仍是古铜字，与能点时一模一样
+   （禁用的原因写在 title 里，得先看出它是灰的，人才会去读那个原因）。
+   四个伪类状态逐条写：禁用的按钮照样匹配 :hover，特异度要与上面那几条持平才压得住。 */
+.n-button--disabled.btn-accent-ink,
+.n-button--disabled.btn-accent-ink:hover,
+.n-button--disabled.btn-accent-ink:active,
+.n-button--disabled.btn-accent-ink:focus {
+  color: var(--text-tertiary) !important;
 }
 
 /* 单选组同理：Naive 给整组挂 `--n-opacity-disabled: .5`，禁用的那个选项名就掉到 2.62:1 ——
@@ -3292,7 +4489,10 @@
   .login-layout {
     max-width: 560px;
     align-items: start;
-    gap: 0;
+    /* 窄屏是单列：上面是首屏或表单，下面是共用的页脚块。行距就是这两者之间的间距 ——
+       与卡的琥珀衬板探出的那 8px 加起来才是露出来的空隙。 */
+    column-gap: 0;
+    row-gap: 28px;
   }
 
   .login-mobile-intro {
@@ -3420,19 +4620,24 @@
     white-space: nowrap;
   }
 
+  /* 标题的第二行整行骑在一道琥珀梁上 —— 与桌面问候的第二行、页头的巨题是同一道梁。
+     原先是第二行右端一条不到半行宽的短杠：它只划过最后两个字，读起来像误选了一段文字。
+     z-index: 0 让这一段成为一个层叠上下文，梁才能既垫在字的后面、又不沉到纸面以下。 */
   .login-mobile-title > span {
     position: relative;
+    z-index: 0;
   }
 
   .login-mobile-title > span::after {
     position: absolute;
-    right: 0.02em;
-    bottom: -9px;
-    width: 42%;
-    height: 6px;
+    z-index: -1;
+    right: -0.12em;
+    bottom: 0.1em;
+    left: -0.12em;
+    height: 0.7em;
     background: var(--primary);
+    clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
     content: '';
-    transform: skewX(-24deg);
   }
 
   .login-mobile-printer {
@@ -3505,12 +4710,14 @@
     transform: translateY(1px);
   }
 
+  /* 主按钮下面那行说明靠左：它四周（标题、流程说明、按钮上的字）全是左对齐的，
+     原先只有它居中，读起来像挂错了位置。 */
   .login-mobile-cta-note {
     margin: 10px 0 0;
     color: var(--text-tertiary);
     font-size: 13px;
     line-height: 20px;
-    text-align: center;
+    text-align: left;
   }
 
   .login-mobile-flow {
@@ -3619,7 +4826,7 @@
     justify-content: space-between;
     gap: 12px;
     margin-top: 12px;
-    border-bottom: 1px solid var(--accent-tint-border);
+    border-bottom: 1px solid var(--border);
     color: var(--accent-text);
     font-size: 13px;
     font-weight: 700;
@@ -3632,7 +4839,7 @@
     align-items: center;
     gap: 14px;
     margin-top: 20px;
-    color: var(--text-quaternary);
+    color: var(--text-tertiary);
     font-family: var(--stack-mono);
     font-size: 12px;
     line-height: 16px;
@@ -3643,6 +4850,22 @@
   .login-mobile-colophon .ticks {
     min-width: 24px;
     flex: 1;
+  }
+
+  /* 共用的页脚块（结构见 @layer 里 .login-colophon 上方那段）：窄屏上与表单同宽、同轴。
+     第一行的上外边距清零 —— 它与上面那一栏的间距由网格的行距给，两处都给就成了双倍。 */
+  .login-colophon {
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto;
+  }
+
+  .login-colophon > :first-child {
+    margin-top: 0;
+  }
+
+  .login-colophon__action {
+    min-height: 44px;
   }
 
   /* 表单是取件联的「存根」：同一条墨线眉头与小琥珀题签，
@@ -3663,8 +4886,14 @@
     clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
   }
 
+  /* 手机上衬板只从**底下**露一条边，不旋转、不往右探。
+     卡在这一档几乎占满屏宽，右缘离视口边只剩十来个像素：旋转 + 右移之后，
+     露出来的是一条 1~9px 宽、贴着卡右缘、顶着屏幕边的细琥珀条 ——
+     看不出是「另一张纸」，只像渲染残留。正下方平移出来的这一条，
+     两头是同一个裁切的斜角，仍然读得出是垫在下面的一张。 */
   .login-mobile-form .login-card__sheet {
-    transform: rotate(0.8deg) translate(5px, 7px);
+    height: 100%;
+    transform: translate(0, 8px);
   }
 
   .login-form-title {
@@ -3687,29 +4916,17 @@
   }
 
   .login-form-recovery,
-  .login-qq-copy,
-  .login-mobile-copy,
-  .login-mobile-audit {
+  .login-qq-copy {
     min-height: 44px;
     align-items: center;
   }
 
-  .login-form-recovery,
-  .login-mobile-copy,
-  .login-mobile-audit {
+  .login-form-recovery {
     display: inline-flex;
   }
 
   .login-qq-copy {
     display: inline-flex;
-    justify-content: center;
-  }
-
-  .login-mobile-copy {
-    padding: 0 2px;
-  }
-
-  .login-mobile-audit {
     justify-content: center;
   }
 }
@@ -3735,5 +4952,233 @@
 
   .login-mobile-hero {
     margin-top: 34px;
+  }
+}
+
+/* ══ Naive 部件的动效（按下、悬停、聚焦、落座）════════════════════════════
+ * 这一段必须在 @layer 之外并加 !important：Naive 的样式是运行时插入的无层级规则，
+ * 而 .n-button 自己就带着一条 transition —— 层内的同属性规则一律输给它（第 4 行那条注释）。
+ * 这里凡是覆盖 Naive 已声明属性的，都把它原来的那几项原样带上，只追加 / 替换动效相关的那一项。 */
+
+/* 按下与松开：压进卡榫 → 咬合曲线弹回（与导航项同一套手势，见 @layer 里的「按下与松开」）。 */
+.n-button:not(.n-button--disabled) {
+  overflow: hidden;
+  transition:
+    color 0.3s var(--n-bezier),
+    background-color 0.3s var(--n-bezier),
+    opacity 0.3s var(--n-bezier),
+    border-color 0.3s var(--n-bezier),
+    transform var(--motion-dur-clamp) var(--motion-ease-clamp) !important;
+}
+
+.n-button:not(.n-button--disabled):active {
+  transform: translateY(1px) scale(0.98) !important;
+  transition:
+    color 0.3s var(--n-bezier),
+    background-color 0.3s var(--n-bezier),
+    opacity 0.3s var(--n-bezier),
+    border-color 0.3s var(--n-bezier),
+    transform var(--motion-dur-strike) var(--motion-ease-out) !important;
+}
+
+/* 悬停反光：一道与平行四边形同向的斜光从左掠到右，走一遍就停（不循环）。
+   深色的字面按钮用墨色的一抹，琥珀面的主按钮用白的一抹 —— 在同色的面上谁也看不见谁。
+   光带落在按钮自己的裁切区内：主按钮的 clip-path 会把它切成同一个斜角。 */
+.n-button:not(.n-button--disabled)::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 36%;
+  background: linear-gradient(
+    100deg,
+    transparent,
+    color-mix(in srgb, var(--foreground) 12%, transparent) 50%,
+    transparent
+  );
+  content: '';
+  pointer-events: none;
+  transform: translate3d(-170%, 0, 0) skewX(-18deg);
+}
+
+.n-button.n-button--primary-type::after {
+  background-image: linear-gradient(
+    100deg,
+    transparent,
+    rgb(255 255 255 / 0.42) 50%,
+    transparent
+  );
+}
+
+@media (hover: hover) {
+  .n-button:not(.n-button--disabled):hover::after {
+    animation: btn-sheen var(--motion-dur-sheen) var(--motion-ease-out);
+  }
+}
+
+@keyframes btn-sheen {
+  to {
+    transform: translate3d(420%, 0, 0) skewX(-18deg);
+  }
+}
+
+/* 输入聚焦：四角括角里的两枚在左上与右下咬合上来 —— 光标落进哪一格，取景框就框住哪一格。
+   与空态、进纸口的括角是同一副形状；聚焦前它们缩在角外、聚焦时弹到位。
+   Naive 的聚焦态仍保留（它自己的描边变化），括角是叠在上面的一层「锁定」。
+   类名是 Naive 自己的：输入框 n-input--focus，下拉选择 n-base-selection--focus / --active（菜单展开时）。 */
+.n-input::before,
+.n-input::after,
+.n-base-selection::before,
+.n-base-selection::after {
+  position: absolute;
+  z-index: 3;
+  width: 9px;
+  height: 9px;
+  border: 0 solid var(--accent-text);
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(1.6);
+  transition:
+    opacity var(--motion-dur-lock) var(--motion-ease-out),
+    transform var(--motion-dur-clamp) var(--motion-ease-clamp);
+}
+
+.n-input::before,
+.n-base-selection::before {
+  top: 0;
+  left: 0;
+  border-top-width: 2px;
+  border-left-width: 2px;
+}
+
+.n-input::after,
+.n-base-selection::after {
+  right: 0;
+  bottom: 0;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+}
+
+.n-input.n-input--focus::before,
+.n-input.n-input--focus::after,
+.n-base-selection.n-base-selection--focus::before,
+.n-base-selection.n-base-selection--focus::after,
+.n-base-selection.n-base-selection--active::before,
+.n-base-selection.n-base-selection--active::after {
+  opacity: 1;
+  transform: none;
+}
+
+/* 弹窗落座：Naive 的默认是「从九成大小放大淡入」—— 那是通用后台的弹窗。
+   这里换成一张文书被放到桌面上：从略高处落下、几乎不缩放，结尾硬停（--motion-ease-seat）。
+   卡顶那条双色亮线同时自左向右画出来（它平时就是终态的宽度，进场时才多这一下）。 */
+.fade-in-scale-up-transition-enter-from.n-modal,
+.fade-in-scale-up-transition-enter-from.n-dialog {
+  opacity: 0 !important;
+  transform: translate3d(0, 16px, 0) !important;
+}
+
+.fade-in-scale-up-transition-enter-active.n-modal,
+.fade-in-scale-up-transition-enter-active.n-dialog {
+  transition:
+    opacity var(--motion-dur-base) var(--motion-ease-out),
+    transform var(--motion-dur-slow) var(--motion-ease-seat) !important;
+}
+
+.fade-in-scale-up-transition-enter-active.n-modal::before,
+.fade-in-scale-up-transition-enter-active.n-dialog::before {
+  animation: modal-line-draw var(--motion-dur-slow) var(--motion-ease-out);
+  transform-origin: 0 50%;
+}
+
+@keyframes modal-line-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* ══ 上面这一批的减少动效分支 ═══════════════════════════════════════════
+ * 与文件里其它减少动效段同一条纪律：无层级 + !important + 类选择器。
+ * 原则不变 —— 位移与循环撤掉，只留「东西出现了」这一次明暗。 */
+@media (prefers-reduced-motion: reduce) {
+  /* 按钮：不压、不光带掠过；悬停的底色变化照旧（那是 Naive 自己的）。 */
+  .n-button:not(.n-button--disabled):active {
+    transform: none !important;
+  }
+
+  .n-button::after {
+    display: none !important;
+  }
+
+  /* 聚焦括角：直接到位，不从角外弹进来。 */
+  .n-input::before,
+  .n-input::after,
+  .n-base-selection::before,
+  .n-base-selection::after {
+    transition: none !important;
+  }
+
+  .n-input.n-input--focus::before,
+  .n-input.n-input--focus::after,
+  .n-base-selection.n-base-selection--focus::before,
+  .n-base-selection.n-base-selection--focus::after,
+  .n-base-selection.n-base-selection--active::before,
+  .n-base-selection.n-base-selection--active::after {
+    transform: none !important;
+  }
+
+  /* 弹窗：只淡入，不从高处落；卡顶亮线不描。 */
+  .fade-in-scale-up-transition-enter-from.n-modal,
+  .fade-in-scale-up-transition-enter-from.n-dialog {
+    transform: none !important;
+  }
+
+  .fade-in-scale-up-transition-enter-active.n-modal::before,
+  .fade-in-scale-up-transition-enter-active.n-dialog::before {
+    animation: none !important;
+  }
+
+  /* 导航项：不缩放；刀架的落位环、空态的括角与逐项抬起都退成直接出现。 */
+  .nav-link:active,
+  .nav-link[data-nav-lock] {
+    transform: none !important;
+    animation: none !important;
+  }
+
+  :root[data-veil-phase='in'] .nav-slider,
+  :root[data-veil-phase='in'] .watermark {
+    animation: none !important;
+  }
+
+  .empty-state::before,
+  .empty-state::after {
+    animation: none !important;
+  }
+
+  .empty-state > * {
+    animation: motion-enter-fade var(--motion-dur-fast) var(--motion-ease-out) !important;
+    animation-delay: 0ms !important;
+  }
+
+  /* 面板上缘的走线不画：它没有「静态等价物」可退（平时就是不可见的），整件撤掉。 */
+  .panel:not(.bracket, .bracket-lg)::after,
+  .panel-raised:not(.bracket, .bracket-lg)::after {
+    display: none !important;
+  }
+
+  /* 环境遥测：慢循环与描线全部撤掉，地形、坐标格、照准环停在各自的静止样式上。 */
+  :root[data-boot='ready'] .contour-field path,
+  .contour-field,
+  .decor-layer__grid::after,
+  .decor-layer__needle {
+    animation: none !important;
+  }
+
+  :root[data-boot='ready'] .contour-field path {
+    stroke-dashoffset: 0 !important;
   }
 }

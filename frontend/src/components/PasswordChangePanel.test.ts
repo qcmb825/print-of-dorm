@@ -3,6 +3,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import PasswordChangePanel from './PasswordChangePanel.vue'
 
+// 组件接了动效（改成功时的合闸线），而 composables/reduced-motion.ts 在模块加载时就会问一次
+// matchMedia —— jsdom 没有这个接口。vi.hoisted 保证补丁早于上面那行组件导入（口径同 PrinterManager.test.ts）。
+vi.hoisted(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia
+})
+
 const mocks = vi.hoisted(() => ({
   changePassword: vi.fn(),
   notify: { success: vi.fn(), error: vi.fn() },

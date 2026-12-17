@@ -4,6 +4,21 @@ import { ApiError } from '@/api/client'
 import type { Order } from '@/api/types'
 import OrderPriceDialog from './OrderPriceDialog.vue'
 
+// 弹窗接了动效（预估价滚动），而 composables/reduced-motion.ts 在模块加载时就会问一次
+// matchMedia —— jsdom 没有这个接口。vi.hoisted 保证补丁早于上面那行组件导入。
+vi.hoisted(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia
+})
+
 const mocks = vi.hoisted(() => ({
   price: vi.fn(),
   message: {

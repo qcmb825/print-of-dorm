@@ -8,7 +8,7 @@
  *  以及纯 alpha 的**阴影**（不属于令牌体系，深浅两套写在本文件内）。
  */
 import type { GlobalThemeOverrides } from 'naive-ui'
-import { derive } from './color'
+import { derive, mix } from './color'
 
 export interface Tokens {
   background: string
@@ -30,6 +30,8 @@ export interface Tokens {
   muted: string
   mutedForeground: string
   border: string
+  /** 「物」的框：输入框、次级按钮、数据格。比 --border 重一档（墨线的最高档）。 */
+  borderStrong: string
   borderSubtle: string
   textPrimary: string
   textSecondary: string
@@ -49,18 +51,29 @@ export interface Tokens {
   /** 「未取件」（v25：可取件超期自动转入）。第六个状态 —— 少了它，
    *  看板的状态分布饼图里这一块会掉进兜底色，吃到一个语义体系外的颜色。 */
   statusUnclaimed: string
-  /** 需要不透明的表面：--card 半透明，浮层/输入框用它会透出底色 */
+  /** 控件与浮层的表面：必须不透明，否则浮层底下的内容会透上来 */
   surfaceOverlay: string
   surfaceTableHead: string
   surfaceInput: string
   surfaceTooltip: string
+  /** 墨面与墨上的字（留黑）：表头、封条。脚下永远是墨，不能拿浅底的文字色垫上去 */
+  surfaceInk: string
+  surfaceInkHover: string
+  onInk: string
+  onInkMuted: string
+  /** 淡琥珀两档的实底版：铺在白面上用，半透明的那两支会把面自己的白替换掉 */
+  accentTintSolid: string
+  accentTintSoftSolid: string
   stackBody: string
   stackHeading: string
   stackMono: string
 }
 
 const VAR_MAP: Record<
-  keyof Omit<Tokens, 'stackBody' | 'stackHeading' | 'stackMono'>,
+  keyof Omit<
+    Tokens,
+    'stackBody' | 'stackHeading' | 'stackMono'
+  >,
   string
 > = {
   background: '--background',
@@ -74,6 +87,7 @@ const VAR_MAP: Record<
   muted: '--muted',
   mutedForeground: '--muted-foreground',
   border: '--border',
+  borderStrong: '--border-strong',
   borderSubtle: '--border-subtle',
   textPrimary: '--text-primary',
   textSecondary: '--text-secondary',
@@ -94,6 +108,12 @@ const VAR_MAP: Record<
   surfaceTableHead: '--surface-table-head',
   surfaceInput: '--surface-input',
   surfaceTooltip: '--surface-tooltip',
+  surfaceInk: '--surface-ink',
+  surfaceInkHover: '--surface-ink-hover',
+  onInk: '--on-ink',
+  onInkMuted: '--on-ink-muted',
+  accentTintSolid: '--accent-tint-solid',
+  accentTintSoftSolid: '--accent-tint-soft-solid',
 }
 
 export function readTokens(): Tokens {
@@ -108,8 +128,8 @@ export function readTokens(): Tokens {
   return out
 }
 
-/** 卡片是半透明的，浮层必须是不透明的，否则底下内容会透上来。
- *  具体值来自 --surface-overlay 令牌（tokens.css 里深浅各一套）。 */
+/** 浮层必须是不透明的，否则底下内容会透上来。
+ *  具体值来自 --surface-overlay 令牌。 */
 
 export function buildOverrides(t: Tokens): GlobalThemeOverrides {
   const p = derive(t.primary)
@@ -117,7 +137,13 @@ export function buildOverrides(t: Tokens): GlobalThemeOverrides {
    * Tokens.accentText 的注释。 */
   const at = derive(t.accentText)
   const panel = t.surfaceOverlay
+  const ink = t.surfaceInk
+  const inkHover = t.surfaceInkHover
   const brandFont = '19px'
+  /* 下沉面（tonal 次级按钮、quaternary 按钮的底）被指着 / 按下时向墨靠一档。
+   * Naive 自带的是一组冷灰（rgba(46,51,56,.05/.09/.13)），与这套暖色底不是一个色温。 */
+  const sunkHover = mix(t.muted, t.foreground, 0.1)
+  const sunkPressed = mix(t.muted, t.foreground, 0.18)
   /* 聚焦光晕。原先是写死的 #d4a01726 / #ffd00026，等于把 primary 的 hex 抄了一份 ——
    * 强调色一换它就静默漂移。改成从令牌派生的 color-mix。 */
   /* 聚焦提示：**2px 实心环**，不是柔和光晕。
@@ -153,10 +179,15 @@ export function buildOverrides(t: Tokens): GlobalThemeOverrides {
       textColor2: t.textSecondary,
       textColor3: t.textTertiary,
       textColorDisabled: t.textDisabled,
-      /* 输入框占位符不能用 textQuaternary（45% 墨，2.84:1）—— 占位符是**要读的**
-       * 提示文字，不是装饰。mutedForeground 是现成的合格值（#6e675c，暖纸底 5.04:1）。 */
+      /* 输入框占位符不能用 textQuaternary（45% 墨，不到 3:1）—— 占位符是**要读的**
+       * 提示文字，不是装饰。mutedForeground 是现成的合格值（暖纸底上过 AA）。
+       *
+       * 禁用态的占位符同理取三级墨：禁用的输入框里那句「先选类型 · 或留空」是在
+       * 告诉人下一步去哪，读不出来这条路就等于没有。「不可用」由框退掉来表达
+       * （见下面 inputColorDisabled 与 Input / InternalSelection 的 borderDisabled），
+       * 不由字变淡来表达。 */
       placeholderColor: t.mutedForeground,
-      placeholderColorDisabled: t.textDisabled,
+      placeholderColorDisabled: t.textTertiary,
       iconColor: t.textTertiary,
       iconColorHover: t.textSecondary,
       iconColorPressed: t.textPrimary,
@@ -171,7 +202,12 @@ export function buildOverrides(t: Tokens): GlobalThemeOverrides {
       tableColorHover: '#00000005',
       tableColorStriped: '#00000002',
       inputColor: t.surfaceInput,
-      inputColorDisabled: t.muted,
+      /* 禁用的输入框**比可用的更轻**。
+       * 原先是 --muted：一块米灰压在白底输入框旁边，反而比可用态更深更重，
+       * 明重关系是反的（注册页那张截图里最抢眼的正是那个不能打的格子）。
+       * 可用 = 白面 + 墨框；禁用 = 不铺面（底下是什么就是什么）+ 发丝线框，
+       * 重量只落在线上，线退了，整格就退了。 */
+      inputColorDisabled: 'transparent',
       actionColor: t.muted,
       tagColor: t.muted,
       avatarColor: t.muted,
@@ -234,23 +270,62 @@ export function buildOverrides(t: Tokens): GlobalThemeOverrides {
     Button: {
       fontWeight: '700',
       fontWeightStrong: '700',
+      paddingMedium: '0 22px',
+      /* ── 主按钮（琥珀面）：不变。它是页面上唯一的大面积琥珀。 ── */
       textColorPrimary: t.primaryForeground,
       textColorHoverPrimary: t.primaryForeground,
       textColorPressedPrimary: t.primaryForeground,
       textColorFocusPrimary: t.primaryForeground,
-      paddingMedium: '0 22px',
-      /* 禁用态。Naive 的默认是「主按钮仍然黄底，字换成 baseColor（浅色下就是白）」，
-       * 再乘一层 --n-opacity-disabled（0.5）—— 实测 1.03:1，浅色下那颗禁用的「提交订单」
+
+      /* ── 次级按钮（default 型）：白面 + 1px 墨框 ──
+       * 原先是「透明 + 沙色发丝线」，与禁用的主按钮（一块米灰平涂）分量几乎一样，
+       * 能点的和不能点的分不开。现在三类实心按钮各有一副看得出的样子：
+       *   主      琥珀面；
+       *   次级    白面 + 墨框 + 一级墨 —— 框说「这是一件可以按的东西」；
+       *   tonal   下沉面（secondary 属性），**没有框** —— Naive 不给 secondary / tertiary /
+       *           quaternary / text 这几类渲染边框层，这里的 border* 管不到它们，
+       *           所以它比白面低一级，也别指望给它加框。
+       * 悬停 = 淡琥珀面 + 古铜框，与工单行、强调格是同一个「被指着」的回应。
+       * 聚焦的面与悬停取同一支：聚焦若是白面，一点下去面会先闪回白再变，
+       * 看起来像没点上。键盘焦点另有 2px 外环（base.css，Naive 自己把 outline 关了）。 */
+      color: t.surfaceInput,
+      colorHover: t.accentTintSolid,
+      colorPressed: t.accentTintSoftSolid,
+      colorFocus: t.accentTintSolid,
+      textColor: t.textPrimary,
+      textColorHover: t.textPrimary,
+      textColorPressed: t.textPrimary,
+      textColorFocus: t.textPrimary,
+      border: `1px solid ${t.borderStrong}`,
+      borderHover: `1px solid ${t.accentText}`,
+      borderPressed: `1px solid ${at.pressed}`,
+      borderFocus: `1px solid ${t.accentText}`,
+      colorSecondary: t.muted,
+      colorSecondaryHover: sunkHover,
+      colorSecondaryPressed: sunkPressed,
+      colorTertiary: t.muted,
+      colorTertiaryHover: sunkHover,
+      colorTertiaryPressed: sunkPressed,
+      colorQuaternaryHover: t.muted,
+      colorQuaternaryPressed: sunkHover,
+
+      /* ── 禁用态（任何类型）：面退成一块平的中性底、框消失、字退一档 ──
+       * Naive 的默认是「主按钮仍然黄底，字换成 baseColor（浅色下就是白）」，
+       * 再乘一层整体透明度 —— 实测 1.03:1，浅色下那颗禁用的「提交订单」
        * 整个读不出来（用户截图报的就是它）。
-       * 改成：黄让位给中性底、字用三级文字色、描边透明。
        * 「不可点」由颜色不再冒充动作来表达，不由看不清来表达。 */
+      colorDisabled: t.muted,
+      textColorDisabled: t.textTertiary,
+      borderDisabled: '1px solid transparent',
       colorDisabledPrimary: t.muted,
       textColorDisabledPrimary: t.textTertiary,
       borderDisabledPrimary: '1px solid transparent',
+      colorDisabledError: t.muted,
+      textColorDisabledError: t.textTertiary,
+      borderDisabledError: '1px solid transparent',
       /* 文字型 / quaternary 按钮的禁用态走同一支。仓库里有几颗「禁用但保留可见 + title 写明
        * 原因」的按钮（我的订单那颗「撤回」就是）——那种标签是特意留着给人读的，
        * 掉到 2.5:1 等于白留。 */
-      textColorDisabled: t.textTertiary,
       textColorTextDisabled: t.textTertiary,
       textColorGhostDisabled: t.textTertiary,
     },
@@ -270,13 +345,37 @@ export function buildOverrides(t: Tokens): GlobalThemeOverrides {
       boxShadowFocus: `inset 0 0 0 1px ${t.accentText}, 0 0 0 2px ${t.border}`,
       /* 圆点型（NRadio）虽然眼下没用，但同样的坑：黄点在白底上不可见。 */
       dotColorActive: t.accentText,
+      /* 按钮型的框走墨线的最高档：一排单选按钮就是一排可以按的格子，与次级按钮同一副框
+       * （原先是 --border，一排格里只有被选中的那颗看得清边界）。
+       * 注意这里只能给颜色、不能给 `1px solid …` 简写 —— Naive 自己写死了线宽，
+       * 简写会拼成一条无效声明，静默退回默认的灰。 */
+      buttonBorderColor: t.borderStrong,
+      buttonBorderColorHover: t.borderStrong,
       /* 禁用但仍是选项名（「使用预设打印服务」在没有预设时），读得出来才知道有这条路。 */
       textColorDisabled: t.textTertiary,
     },
     DataTable: {
       borderColor: t.border,
-      thColor: t.surfaceTableHead,
-      thTextColor: t.textTertiary,
+      /* ── 表头是一块墨面（留黑）──
+       * 全站仅有的三处结构性墨块之一（另两处：页脚带、侧栏封条）。
+       * 表头是「框架」，行是「数据」：黑是框架、白是数据，靠这一条黑带分开。
+       * 墨上的字只能用 on-ink 一组：三级墨铺在墨上会直接消失，古铜只有约 2.4:1。
+       * 弹层里的表（Modal / Popover 两套变量）一并改写，否则表格进了弹窗就退回浅表头、
+       * 字却还是浅的 —— 那是「墨底白字」反过来，整个读不出来。 */
+      thColor: ink,
+      thColorHover: inkHover,
+      thColorSorting: inkHover,
+      thColorModal: ink,
+      thColorHoverModal: inkHover,
+      thColorSortingModal: inkHover,
+      thColorPopover: ink,
+      thColorHoverPopover: inkHover,
+      thColorSortingPopover: inkHover,
+      thTextColor: t.onInk,
+      thIconColor: t.onInkMuted,
+      /* 激活的排序图标走琥珀：墨面上唯一够分量的强调（压墨 8.75:1）。 */
+      thIconColorActive: p.base,
+      thButtonColorHover: 'transparent',
       thFontWeight: '700',
       tdColorHover: '#00000005',
       tdColorStriped: '#00000002',
@@ -290,17 +389,27 @@ export function buildOverrides(t: Tokens): GlobalThemeOverrides {
     },
     Input: {
       color: t.surfaceInput,
-      border: `1px solid ${t.border}`,
-      borderHover: `1px solid ${at.hover}`,
+      colorDisabled: 'transparent',
+      border: `1px solid ${t.borderStrong}`,
+      /* 悬停 / 聚焦：框转古铜。墨框已经是线的最高档，悬停没法「再深」，只能换色。
+       * 悬停就是聚焦的样子少一圈环 —— 鼠标与键盘看到的是同一个「进来了」的形。 */
+      borderHover: `1px solid ${t.accentText}`,
       borderFocus: `1px solid ${t.accentText}`,
+      /* 禁用的框退成发丝线：可用 = 墨框，禁用 = 发丝框，轻重关系一眼可辨。 */
+      borderDisabled: `1px solid ${t.borderSubtle}`,
       boxShadowFocus: focusRing,
     },
     InternalSelection: {
       color: t.surfaceInput,
-      border: `1px solid ${t.border}`,
-      borderHover: `1px solid ${at.hover}`,
+      colorDisabled: 'transparent',
+      border: `1px solid ${t.borderStrong}`,
+      /* 下拉选择没有「面」可换（Naive 不给它悬停面，唯一能动的是那圈 state-border），
+       * 所以它与输入框用同一个信号：框转古铜。 */
+      borderHover: `1px solid ${t.accentText}`,
       borderFocus: `1px solid ${t.accentText}`,
       borderActive: `1px solid ${t.accentText}`,
+      /* 禁用态的框这里给不了：Naive 的 InternalSelection 主题没有 borderDisabled 这个键，
+         写了不报错、也只是被静默忽略。禁用的发丝框在 base.css 里按类名补。 */
       boxShadowFocus: focusRing,
       boxShadowActive: focusRing,
     },
@@ -331,7 +440,9 @@ export function buildOverrides(t: Tokens): GlobalThemeOverrides {
       titleFontWeight: '700',
     },
     Upload: {
-      draggerColor: 'transparent',
+      /* 拖拽区铺白面：它是一块「等着被放东西的托盘」，直接摆在纸上，
+         不铺底的话右下角的幽灵字会从「点击选择文件」那行字底下透上来。 */
+      draggerColor: t.surfaceInput,
       draggerBorder: `1px dashed ${t.border}`,
       draggerBorderHover: `1px dashed ${t.accentText}`,
     },

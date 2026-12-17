@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 工单面板：左侧列表 + 右侧详情（窄屏收进抽屉）。两个角色共用，靠 staff 开关区分行为。 */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { Inbox, MessageSquarePlus, Plus } from '@lucide/vue'
 import {
@@ -21,6 +21,8 @@ import type { Ticket, TicketStatus } from '@/api/types'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import TicketDetail from '@/components/TicketDetail.vue'
+import { afterAssembly, enter, leave, motionMs, scanRow, staggerDelay } from '@/composables/page-motion'
+import { whenRevealed } from '@/composables/motion'
 import { TICKET_STATUS_LABEL, shortTime } from '@/utils/format'
 
 const props = defineProps<{ staff: boolean; currentUserId: number }>()
@@ -56,9 +58,100 @@ let requestSeq = 0
  *  轮询（silent）哪一轮成功就熄掉，失败会自己恢复。 */
 const ticketsError = ref(false)
 
+/** 页面根节点：工单行按标记从这里找（WAAPI 要拿的是真实元素）。 */
+const rootEl = ref<HTMLElement | null>(null)
+
+/** 工单行从左侧进纸入位。 */
+const ROW_IN: Keyframe[] = [
+  { opacity: 0, transform: 'translate3d(-12px, 0, 0)' },
+  { opacity: 1, transform: 'none' },
+]
+
+function rowOf(ticketId: number): HTMLElement | null {
+  return rootEl.value?.querySelector<HTMLElement>(`li[data-ticket="${ticketId}"]`) ?? null
+}
+
+/** 一批工单行入位：一批里不止一行才依次落位，单行进来立即入位。
+ *  行不是装配序列认的「整块」，它们跟着外层那块面板一起被面板的入位遮着 ——
+ *  面板还没显形时先等它落了大半（afterAssembly），否则行的入位全演在看不见的地方。 */
+function stageRows(rows: HTMLElement[], done: (row: HTMLElement) => void = () => {}): void {
+  const inBatch = rows.length > 1
+  rows.forEach((row, index) => {
+    const delay = afterAssembly(row) + (inBatch ? staggerDelay(index) : 0)
+    enter(
+      row,
+      ROW_IN,
+      { dur: '--motion-dur-slow', durFallback: 240, delay },
+      () => done(row),
+    )
+  })
+}
+
+/** 外层换区的入场：进来的是列表时，它肚子里的行就是一整批
+ *  （过渡组不给跟着它一起挂上来的那批行播入场，与「我的订单」同一个处理）。 */
+function onListEnter(el: Element): void {
+  const list = el as HTMLElement
+  if (!list.matches('ul')) return
+  revealRows(Array.from(list.children, (row) => row as HTMLElement))
+}
+
+/** 换场还盖着的时候先不入位：等露面（whenRevealed）再动，看到的才是入位。
+ *  这两块的行不是装配序列认的整块（外层面板才是），所以不必再看 asm-block。
+ *  没有换场时 whenRevealed 立即兑现，仍在渲染之前，不会先闪一下整行。 */
+function revealRows(rows: HTMLElement[], done: (row: HTMLElement) => void = () => {}): void {
+  void whenRevealed().then(() => {
+    void nextTick(() => stageRows(rows, done))
+  })
+}
+
+let entering: { el: HTMLElement; done: () => void }[] = []
+let enterQueued = false
+
+/** 列表已有内容时新进来的行（新提交的工单、切筛选后补进来的）。同一拍里进来的算一批。 */
+function onRowEnter(el: Element, done: () => void): void {
+  entering.push({ el: el as HTMLElement, done })
+  if (enterQueued) return
+  enterQueued = true
+  queueMicrotask(() => {
+    enterQueued = false
+    const batch = entering
+    entering = []
+    revealRows(
+      batch.map((item) => item.el),
+      (row) => batch.find((item) => item.el === row)?.done(),
+    )
+  })
+}
+
+/** 收走：淡出，同时高度收拢，下面的行跟着连续上移。 */
+function onRowLeave(el: Element, done: () => void): void {
+  const row = el as HTMLElement
+  row.style.overflow = 'hidden'
+  const height = getComputedStyle(row).height
+  leave(
+    row,
+    [
+      { opacity: 1, transform: 'none', height },
+      { opacity: 0, transform: 'translate3d(-8px, 0, 0)', height: '0px' },
+    ],
+    { dur: '--motion-dur-slow', durFallback: 240, ease: '--motion-ease-in-out' },
+    done,
+  )
+}
+
+/** 这一行的未读变多了（管理员回复了）：整行扫一遍，把视线带过去。
+ *  状态与徽标自己会亮，这一下只是指路。 */
+function rescan(ticketId: number): void {
+  const row = rowOf(ticketId)
+  if (!row) return
+  scanRow(row, motionMs('--motion-dur-slow', 240))
+}
+
 async function load(silent = false): Promise<void> {
   const mySeq = ++requestSeq
   if (!silent) loading.value = true
+  // 记下此刻每一单的未读数：响应回来之后拿它认出「哪几单刚来了新回复」。
+  const unreadBefore = new Map(tickets.value.map((item) => [item.id, item.unread ?? 0]))
   try {
     const data = await ticketApi.list(statusFilter.value === 'all' ? undefined : statusFilter.value)
     if (mySeq !== requestSeq) return
@@ -69,6 +162,8 @@ async function load(silent = false): Promise<void> {
     if (selectedId.value && !tickets.value.some((item) => item.id === selectedId.value)) {
       selectedId.value = null
     }
+    const answered = data.tickets.filter((item) => (item.unread ?? 0) > (unreadBefore.get(item.id) ?? 0))
+    if (answered.length) void nextTick(() => answered.forEach((item) => rescan(item.id)))
   } catch (error) {
     if (!silent && mySeq === requestSeq)
       message.error(error instanceof ApiError ? error.message : '工单读取失败')
@@ -121,7 +216,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
+  <!-- 不套自己的居中容器：栏宽由外壳给（.shell-column），学生端与工单页、
+       管理端的工单页与订单台的页头左缘因此落在同一条线上。 -->
+  <div ref="rootEl">
     <!-- 走公共的 PageHeader：这一页原先手写了一个标题（理由是"h1 里要嵌未读角标"），
          代价是它少了铭牌行、字段行（PATH/CODE/SYNC）与扇区读数 —— 全站 13 个页面里
          只有这一页没有"文件头"。现在给 PageHeader 补了 title-append 槽，
@@ -136,7 +233,8 @@ onMounted(async () => {
       "
     >
       <template #title-append>
-        <NBadge v-if="unreadTotal" :value="unreadTotal" type="warning" />
+        <!-- 挂 page-head__actions：换场装配时角标随操作区那一拍淡入，而不是先于标题待在行尾。 -->
+        <NBadge v-if="unreadTotal" :value="unreadTotal" type="warning" class="page-head__actions" />
       </template>
       <template #actions>
         <NSelect
@@ -146,7 +244,11 @@ onMounted(async () => {
           class="!w-[112px]"
           :consistent-menu-width="false"
         />
-        <NButton v-if="!staff" type="primary" size="small" class="!font-bold" @click="createOpen = true">
+        <!-- 学生端这一屏的主按钮留给详情里的「发送」（回复是看工单时唯一的推进动作，
+             而且那一颗管理端也在用，是管理端工单页唯一的主按钮）。所以这一颗入口
+             用默认按钮：白面 + 墨框照样看得出可以按，同屏不再有第二块琥珀面。
+             新建弹窗里的「提交工单」在遮罩之上，是另一层，照旧是主按钮。 -->
+        <NButton v-if="!staff" size="small" class="!font-bold" @click="createOpen = true">
           <template #icon><Plus :size="15" /></template>
           新建工单
         </NButton>
@@ -156,12 +258,14 @@ onMounted(async () => {
     <div class="grid gap-4 lg:grid-cols-[minmax(260px,340px)_1fr]">
       <!-- 列表 -->
       <div class="panel overflow-hidden">
+        <!-- 换区进来的是列表时，它肚子里的行在这一拍整批入位（onListEnter）。 -->
         <Transition
           mode="out-in"
           enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
           enter-from-class="opacity-0 translate-y-1"
           leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
           leave-to-class="opacity-0"
+          @enter="onListEnter"
         >
           <div v-if="loading && !tickets.length" key="loading" class="flex flex-col gap-2 p-3">
             <NSkeleton v-for="index in 4" :key="index" height="58px" :sharp="false" />
@@ -193,19 +297,21 @@ onMounted(async () => {
           </div>
           <!-- 工单按 update_time 倒序：新工单从上方落下，有人回复的旧工单会移回顶部。
                那段「让位 / 回到顶部」的位移由 move-class 负责 —— 30 秒轮询下这是唯一能看出
-               「哪条动过」的线索。 -->
+               「哪条动过」的线索；轮询还带回「哪几单来了新回复」，那一行整行扫一遍（rescan）。
+               入场与退场走 onRowEnter / onRowLeave（WAAPI，减少动效下退成淡入淡出）。
+               enter-from-class 只管钩子调用之前的那几拍：enter 钩子要到下一帧才调，
+               这几拍里行得先是看不见的，否则会先以终态闪一下。 -->
           <TransitionGroup
             v-else
             key="populated"
             tag="ul"
             class="flex max-h-[62vh] list-none flex-col overflow-y-auto p-0"
-            enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
-            enter-from-class="opacity-0 translate-x-1"
-            leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
-            leave-to-class="opacity-0"
             move-class="transition duration-[var(--motion-dur-base)] ease-out"
+            enter-from-class="opacity-0"
+            @enter="onRowEnter"
+            @leave="onRowLeave"
           >
-            <li v-for="ticket in tickets" :key="ticket.id">
+            <li v-for="ticket in tickets" :key="ticket.id" class="relative" :data-ticket="ticket.id">
               <button
                 type="button"
                 class="w-full border-b px-3.5 py-3 text-left transition-colors"
@@ -241,11 +347,10 @@ onMounted(async () => {
         </Transition>
       </div>
 
-      <!-- 详情：宽屏常驻 -->
-      <!-- 分栏线：左列表右详情，一条 1px 线把"一栏"说清楚。 -->
-      <div
-        class="panel hidden min-h-[420px] overflow-hidden lg:block lg:border-l lg:border-[var(--border)] lg:pl-4"
-      >
+      <!-- 详情：宽屏常驻。列表与详情各是一块带框的白面（.panel），靠栅格的间距分开 ——
+           不再另画一条分栏线：面板自己已经有四面框，再画一条只是同一条线；
+           而为了给那条线让位加的左内边距，会让详情里的分隔线离左框差一截。 -->
+      <div class="panel hidden min-h-[420px] overflow-hidden lg:block">
         <Transition
           mode="out-in"
           enter-active-class="transition duration-[var(--motion-dur-fast)] ease-out"

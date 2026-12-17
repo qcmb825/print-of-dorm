@@ -35,6 +35,7 @@ import { ApiError } from '@/api/client'
 import { BOT_QR_URL, botHintApi } from '@/api/endpoints'
 import type { BotHint } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
+import { whenBoot } from '@/composables/motion'
 
 const props = withDefaults(
   defineProps<{
@@ -65,13 +66,25 @@ const dismissRule = ref('')
 /** 管理端催办变体：只有「超管 + 还没上传二维码」这一种情况会弹（onMounted 把关）。 */
 const uploadNag = computed(() => props.staff && hint.value !== null && !hint.value.has_qr)
 
+/** 弹出来 —— 但要等开屏层**整个退场之后**。
+ *
+ *  开屏层（index.html 里的 #boot）的层级低于 Naive 的弹层：页面刚加载时那一层还盖着屏幕，
+ *  这张卡却已经能挂上来，于是它浮在开屏层上面 —— 一块深色的面板扫过去，中间压着一张
+ *  弹窗，像是页面出错了。判断「该不该弹」的逻辑照旧，只是把「亮出来」这一步排到开屏之后；
+ *  顺便让首页的装配（页头落字、整块入位）先走完，弹窗再落座。
+ *  开屏层已经不在时它立即兑现，所以热刷新、站内跳转都不多等。 */
+async function show(): Promise<void> {
+  await whenBoot('gone')
+  visible.value = true
+}
+
 onMounted(async () => {
   // 未登录：只看这一屏会话关没关过（不碰服务端，也没有账号可记）
   if (props.guest) {
     try {
-      visible.value = sessionStorage.getItem(SESSION_KEY) !== '1'
+      if (sessionStorage.getItem(SESSION_KEY) !== '1') void show()
     } catch {
-      visible.value = true        // 隐私模式下 sessionStorage 会抛，那就照常显示
+      void show()                   // 隐私模式下 sessionStorage 会抛，那就照常显示
     }
     return
   }
@@ -82,11 +95,11 @@ onMounted(async () => {
       // 管理端：普通管理员没有上传权限，弹了也只是拦路；超管只在缺码时催办。
       if (!auth.advancedAllowed || data.has_qr) return
       dismissRule.value = `上传二维码后不再出现 · 关闭 ${data.max_clicks} 次内还会提醒`
-      visible.value = !data.closed
+      if (!data.closed) void show()
       return
     }
     dismissRule.value = `关闭 ${data.max_clicks} 次后不再自动出现 · 可在「设置」里重新打开`
-    visible.value = !data.closed
+    if (!data.closed) void show()
   } catch (error) {
     //    拿不到就不显示。这是**引导**，不是功能：为它弹一个错误提示
     //    （「偏好没拉到」那种）只会让页面看起来像坏了，而用户什么都没做错。
@@ -158,8 +171,8 @@ function onShowChange(value: boolean): void {
         <span
           class="grid size-9 shrink-0 place-items-center border"
           style="
-            background-color: var(--accent-tint);
-            border-color: var(--accent-tint-border);
+            background-color: var(--accent-tint-solid);
+            border-color: var(--accent-text);
             color: var(--accent-text);
           "
           aria-hidden="true"

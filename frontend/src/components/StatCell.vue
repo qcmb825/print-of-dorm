@@ -6,10 +6,16 @@
  *  SettingsView 里逐行重复的同一段 markup —— 三处的面板类、刻度轨、标签写法
  *  已经开始各自漂移（SettingsView 就把刻度轨丢了），收回到一处。
  *
- *  accent：数值用强调色。hot：面板描边也用琥珀（「这格要你注意」）。
+ *  accent：数值用强调色。hot：整圈框换成古铜（「这格要你注意」）——
+ *  框是一条边界，得压得住，所以不走淡琥珀描边。
  *  accent 格不该再接 value-tick：数字本来就是强调色，那一跳在它身上看不见，
- *  不为它另发明第二种信号（调用方别给它传 ticking）。 */
-withDefaults(
+ *  不为它另发明第二种信号（调用方别给它传 ticking）。
+ *
+ *  数值会滚（useRollText，与 StatCard 同一套）：首次出现从零摆到读数，换场里挂上来时
+ *  等面板让开再摆（whenRevealed）。拆不出「量」的字符串（带文字的、编号类的）原样显示。 */
+import { useRollText, whenRevealed } from '@/composables/motion'
+
+const props = withDefaults(
   defineProps<{
     label: string
     value: string | number
@@ -19,13 +25,15 @@ withDefaults(
   }>(),
   { accent: false, hot: false, ticking: false },
 )
+
+const rolled = useRollText(() => props.value, { wait: whenRevealed })
 </script>
 
 <template>
   <!-- pl-4 不能省：刻度轨占的是格子自己的内边距，压到标签上就成了脏东西。 -->
   <div
     class="gauge panel panel-raised py-2.5 pr-3 pl-4"
-    :class="hot && 'border-[var(--accent-tint-border)]'"
+    :class="hot && 'border-[var(--accent-text)]'"
   >
     <div class="tech-label text-ink-3 tech-label--cn text-xs">{{ label }}</div>
     <div
@@ -33,7 +41,7 @@ withDefaults(
       :class="ticking && 'value-tick--on'"
       :style="accent ? 'color: var(--accent-text)' : undefined"
     >
-      {{ value }}
+      {{ rolled }}
     </div>
   </div>
 </template>

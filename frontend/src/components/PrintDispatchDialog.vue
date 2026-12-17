@@ -202,7 +202,9 @@ async function submit(withForce: boolean): Promise<void> {
         />
       </div>
 
-      <div class="space-y-2">
+      <!-- 逐份过目：每一份按顺序入位（.motion-stagger），而不是整叠糊上来。
+           弹窗挂在 body 上、不在装配序列里，所以这一条只在弹窗打开时播一遍。 -->
+      <div class="motion-stagger space-y-2">
         <div
           v-for="entry in paramRows"
           :key="entry.key"

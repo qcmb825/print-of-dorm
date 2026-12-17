@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 订单台：待接单池 / 我接的单 / 全部，支持状态筛选、分页、接单释放改状态、计费、下载文件。
  *  窄屏切换成卡片列表 —— 表格在手机上没法用，但管理员确实会拿手机接单。 */
-import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch, type CSSProperties, type HTMLAttributes } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useDocumentVisibility, useIntervalFn, useMediaQuery } from '@vueuse/core'
 import {
@@ -82,6 +82,8 @@ import {
 } from '@/utils/orderStatus'
 import { resolveOrderFileParams } from '@/utils/orderFiles'
 import { pulseDecor } from '@/composables/motion'
+import { scanRow, staggerDelay } from '@/composables/page-motion'
+import { rowEnterProps } from './motion-kit'
 
 /** 待计费。单独提成常量是因为它在这个文件里到处要判：计费按钮能不能点、
  *  改状态要不要置灰、计费按钮是「计费」还是「改价」。 */
@@ -233,11 +235,11 @@ function renderOrderFiles(order: Order) {
     },
     [
       h('div', { class: 'mb-1.5 flex flex-wrap items-center gap-2' }, [
-        h('span', { class: 'text-2xs font-semibold tracking-wide text-ink-2' },
+        h('span', { class: 'text-xs font-semibold tracking-wide text-ink-2' },
           pages != null && pages > 0 ? `${head} · 合计 ${pages} 页` : head),
         mixed
           ? h('span', {
-            class: 'border px-1 text-2xs',
+            class: 'border px-1 text-xs',
             //    混合用 warn（与「需人工通知」同一支）：它表达的是「这一单要你多看一眼」，
             //    不是错误（--err 留给撤回/越权那类）。
             style: 'color: var(--warn); border-color: var(--warn-tint-border);'
@@ -251,7 +253,7 @@ function renderOrderFiles(order: Order) {
       h('table', { class: 'w-full max-w-[760px] table-fixed border-collapse text-xs' }, [
         h('thead', {}, [
           h('tr', {
-            class: 'border-b text-2xs text-ink-3',
+            class: 'border-b text-xs text-ink-3',
             //    表头与数据行之间要有线：主表就是靠 1px 线读成一张表的，
             //    子表只靠留白会显得像几行散字（而它恰恰是要被逐格核对的）。
             style: 'border-color: var(--border-subtle)',
@@ -531,8 +533,11 @@ async function load(silent = false): Promise<void> {
     // 数据回响：有单子的**状态**变了，就让页面上那几件装饰动一次。
     // 只比 status，不比整单 —— 改备注/改金额不是"有货进来了"。
     if (statusChanged(orders.value, data.orders)) pulseDecor()
+    const rescanned = markEntering(data.orders, silent)
     orders.value = data.orders
     loadFailures.value = 0
+    // 等新数据渲染出来，再让状态变了的那几行扫描一遍。
+    if (rescanned.length) void rescanRows(rescanned)
   } catch (error) {
     // 报错也只在「自己仍是最新请求」时提示：旧请求的失败盖在新数据之上，
     // 会让管理员以为刚刷出来的列表是坏的。
@@ -556,6 +561,71 @@ function canRelease(order: Order): boolean {
     order.claimed_by !== null &&
     (isDefaultAdmin.value || order.claimed_by === currentUserId.value)
   )
+}
+
+/* ── 行的走纸 ────────────────────────────────────────────────────────────
+ * 宽屏的行由 NDataTable 自己渲染，套不上 TransitionGroup（窄屏那套卡片才有），
+ * 所以改用行属性挂一段入场（入场的类与延迟见 motion-kit.ts 的「表格行的走纸」）：
+ * 新进来的单滑进来，翻页 / 换筛子时整批逐排出现。首屏那一批不在这里标 ——
+ * 它们本来就在装配序列里逐排落位；之后到的才归这里管。 */
+/** 这一趟刷新之后要走纸进来的行。每趟重算：上一趟的行到下一趟就不再带入场类。 */
+const enteringIds = ref<ReadonlySet<number>>(new Set())
+/** 整批换纸（翻页 / 换筛子 / 手动刷新）时按行序错开；自动刷新里新进来的单不排延迟。 */
+const enteringStaggered = ref(false)
+let hasLoadedOnce = false
+/** 装着宽屏表格或窄屏卡片的那一层：状态变了的行在这里按 data-row-id 找。 */
+const listEl = ref<HTMLElement | null>(null)
+
+/** 记下这一趟要走纸进来的行；返回的是「状态变了」的那几行（首屏不算，那是数据到达）。 */
+function markEntering(next: Order[], silent: boolean): number[] {
+  const first = !hasLoadedOnce
+  hasLoadedOnce = true
+  const previous = new Map(orders.value.map((order) => [order.id, order.status]))
+  const ids = new Set<number>()
+  const rescanned: number[] = []
+  if (!first) {
+    for (const order of next) {
+      const before = previous.get(order.id)
+      // 10 秒轮询：只有「上一趟还没见过」的单走纸进来 —— 整批都动的话，它就成了每 10 秒
+      // 重播一次的定时动画，而不是「有新单进来了」。手动刷新、翻页、换筛子是整批换纸，全都走纸。
+      if (!silent || before === undefined) ids.add(order.id)
+      // 还在这一页、状态却变了的那一行：待会儿整行扫描一遍。
+      if (before !== undefined && before !== order.status) rescanned.push(order.id)
+    }
+  }
+  enteringStaggered.value = !first && !silent
+  enteringIds.value = ids
+  return rescanned
+}
+
+/** 状态变了的那几行「扫描复核」：一道淡琥珀的横带扫过整行（composables/page-motion 的
+ *  scanRow，与学生端订单列表同一个动作）。状态标签自己的落章由 StatusTag 负责，
+ *  这一下只负责把视线带到那一行 —— 接单、释放、计费之后，变的就是眼前这一行。
+ *  行按 data-row-id 找：宽屏是 NDataTable 渲染的 <tr>，窄屏是卡片 <li>，两处都自己定位
+ *  （position: relative），扫描带以这一行为基准。减少动效下 scanRow 自己不播。 */
+async function rescanRows(ids: number[]): Promise<void> {
+  await nextTick()
+  const root = listEl.value
+  if (!root) return
+  ids.forEach((id, index) => {
+    scanRow(
+      root.querySelector<HTMLElement>(`[data-row-id="${id}"]`),
+      staggerDelay(index),
+    )
+  })
+}
+
+function orderRowProps(row: Order, index: number): HTMLAttributes {
+  const enter: { class?: string; style?: CSSProperties } = enteringIds.value.has(row.id)
+    ? rowEnterProps(index, enteringStaggered.value)
+    : {}
+  // Naive 的行属性类型里没有列 data-*：这里按实际要挂的键写，再交给它。
+  const attrs: Record<string, unknown> = {
+    'data-row-id': String(row.id),
+    class: enter.class,
+    style: { position: 'relative', ...enter.style },
+  }
+  return attrs as HTMLAttributes
 }
 
 function canDownload(order: Order): boolean {
@@ -884,7 +954,7 @@ const columns = computed<DataTableColumns<Order>>(() => [
               'span',
               {
                 class: 'shrink-0 border px-1 text-2xs whitespace-nowrap',
-                style: 'color: var(--secondary); border-color: var(--accent-tint-border)',
+                style: 'color: var(--secondary); border-color: var(--accent-text)',
                 title: `来源 · ${ORDER_SOURCE_LABELS[ORDER_SOURCE_BOT]}`,
               },
               [ORDER_SOURCE_BOT_LABEL_SHORT],
@@ -911,7 +981,7 @@ const columns = computed<DataTableColumns<Order>>(() => [
             'button',
             {
               type: 'button',
-              class: 'mt-0.5 inline-flex w-fit items-center gap-0.5 text-2xs text-ink-3 hover:text-ink-1',
+              class: 'mt-0.5 inline-flex w-fit items-center gap-0.5 text-xs text-ink-3 hover:text-ink-1',
               'aria-expanded': expandedKeys.value.includes(row.id) ? 'true' : 'false',
               'aria-label': expandedKeys.value.includes(row.id)
                 ? '收起这一单的文件明细'
@@ -961,7 +1031,7 @@ const columns = computed<DataTableColumns<Order>>(() => [
         h(
           'div',
           {
-            class: 'truncate text-2xs text-ink-3',
+            class: 'truncate text-xs text-ink-3',
             title: contactLabel(row.owner_contact_type, row.owner_contact),
           },
           contactLabel(row.owner_contact_type, row.owner_contact),
@@ -1127,7 +1197,7 @@ const columns = computed<DataTableColumns<Order>>(() => [
         h(
           'span',
           {
-            class: 'mt-0.5 block truncate text-2xs',
+            class: 'mt-0.5 block truncate text-xs',
             style: 'color: var(--warn)',
             title: row.print_error,
           },
@@ -1164,7 +1234,7 @@ const columns = computed<DataTableColumns<Order>>(() => [
       //    「计费」那颗按钮点开时会拿它预填，这才是它的用处：给个起点。
       if (row.est_price !== null && row.est_price !== undefined) {
         lines.push(h('span', {
-          class: 'tnum text-2xs text-ink-3',
+          class: 'tnum text-xs text-ink-3',
           title: row.est_pages ? `按下单时的 ${row.est_pages} 页估算 · 以接单人确认金额为准` : '下单时的估算 · 以接单人确认金额为准',
         }, `预估 ${priceLabel(row.est_price)}`))
       }
@@ -1203,11 +1273,13 @@ const columns = computed<DataTableColumns<Order>>(() => [
     render: (row) =>
       h('div', { class: 'flex flex-wrap items-center gap-1' }, [
         row.claimed_by === null
+          //    默认按钮而不是主按钮：每屏只留一颗黄的，已经给了页头的「取件核对」。
+          //    待接单池里一屏就是二十颗「接单」，每颗都黄，就不再有「主推进动作」这回事；
+          //    它仍是这一行唯一带框的实心按钮（其余都是无底的轻动作），轻重没丢。
           ? h(
               NButton,
               {
                 size: 'tiny',
-                type: 'primary',
                 loading: busyIds.value.has(row.id),
                 onClick: () => void claim(row),
               },
@@ -1269,76 +1341,85 @@ const columns = computed<DataTableColumns<Order>>(() => [
               },
             )
           : null,
-        canRelease(row)
-          ? h(
-              NButton,
-              {
-                size: 'tiny',
-                quaternary: true,
-                disabled: busyIds.value.has(row.id),
-                onClick: () => void release(row),
-              },
-              { default: () => '释放' },
-            )
-          : null,
-        //    一单多文件时把「下载」做成一个下拉：**一份一条**。
-        //    只给一颗按钮的话，管理员点了拿到的是第一份，而他要的可能是第三份 ——
-        //    而文件名的清单在详情页里，为了下一份文件专门跳一趟不值当。
-        //    单文件（绝大多数单）仍然是一颗直点的按钮，不多一次点击。
-        canDownload(row)
-          ? (row.file_count ?? 0) > 1
+        //    尾部三件（释放 / 下载 / 详情）绑成**不可拆的一组**。这一列只有 196px，扣掉
+        //    单元格内边距剩 180px，按钮靠 flex-wrap 自己折行，而两颗图标是 28px 的方块：
+        //    不绑的话「计费 改参数 释放 ↓」正好占满第一行（160px），详情那颗放不下，
+        //    被单独挤到下一行 —— 成了一行孤零零的图标（待计费的单上必现）。绑成一组后
+        //    要么整组留在本行、要么整组换行，任何一行都不会只剩图标。
+        //    （不靠加宽这一列来解：加到能容下「↓ ⓘ」的宽度后，「改价 改状态 改参数 释放」
+        //    又会占满一行，轮到两颗图标一起掉下去 —— 孤行只是从一颗变成两颗。）
+        h('div', { class: 'flex shrink-0 items-center gap-1' }, [
+          canRelease(row)
             ? h(
-                NDropdown,
-                {
-                  options: (row.files ?? []).map((file, index) => ({
-                    label: `第 ${index + 1} 份 · ${file.filename}`,
-                    key: String(file.id),
-                  })),
-                  trigger: 'click',
-                  onSelect: (key: string) => {
-                    const file = (row.files ?? []).find((item) => String(item.id) === key)
-                    if (file) void downloadFile(row, file.id, file.filename, file.size ?? undefined)
-                  },
-                },
-                {
-                  default: () =>
-                    h(
-                      NButton,
-                      {
-                        size: 'tiny',
-                        quaternary: true,
-                        class: '!h-7 !w-7 !p-0',
-                        title: `下载文件（共 ${row.file_count} 份，点开选一份）`,
-                      },
-                      { icon: () => h(Download, { size: 13 }) },
-                    ),
-                },
-              )
-            : h(
                 NButton,
                 {
                   size: 'tiny',
                   quaternary: true,
-                  class: '!h-7 !w-7 !p-0',
-                  title: '下载文件',
-                  onClick: () => void download(row),
+                  disabled: busyIds.value.has(row.id),
+                  onClick: () => void release(row),
                 },
-                { icon: () => h(Download, { size: 13 }) },
+                { default: () => '释放' },
               )
-          : null,
-        // 详情入口。文件名也是入口（见「订单」那一列），这里再给一颗图标按钮，
-        // 别指望所有人都会去点标题。放在最后：它是「看」，前面几个是「改」。
-        h(
-          NButton,
-          {
-            size: 'tiny',
-            quaternary: true,
-            class: '!h-7 !w-7 !p-0',
-            title: '详情与操作记录',
-            onClick: () => openDetail(row),
-          },
-          { icon: () => h(Info, { size: 13 }) },
-        ),
+            : null,
+          //    一单多文件时把「下载」做成一个下拉：**一份一条**。
+          //    只给一颗按钮的话，管理员点了拿到的是第一份，而他要的可能是第三份 ——
+          //    而文件名的清单在详情页里，为了下一份文件专门跳一趟不值当。
+          //    单文件（绝大多数单）仍然是一颗直点的按钮，不多一次点击。
+          canDownload(row)
+            ? (row.file_count ?? 0) > 1
+              ? h(
+                  NDropdown,
+                  {
+                    options: (row.files ?? []).map((file, index) => ({
+                      label: `第 ${index + 1} 份 · ${file.filename}`,
+                      key: String(file.id),
+                    })),
+                    trigger: 'click',
+                    onSelect: (key: string) => {
+                      const file = (row.files ?? []).find((item) => String(item.id) === key)
+                      if (file) void downloadFile(row, file.id, file.filename, file.size ?? undefined)
+                    },
+                  },
+                  {
+                    default: () =>
+                      h(
+                        NButton,
+                        {
+                          size: 'tiny',
+                          quaternary: true,
+                          class: '!h-7 !w-7 !p-0',
+                          title: `下载文件（共 ${row.file_count} 份，点开选一份）`,
+                        },
+                        { icon: () => h(Download, { size: 13 }) },
+                      ),
+                  },
+                )
+              : h(
+                  NButton,
+                  {
+                    size: 'tiny',
+                    quaternary: true,
+                    class: '!h-7 !w-7 !p-0',
+                    title: '下载文件',
+                    onClick: () => void download(row),
+                  },
+                  { icon: () => h(Download, { size: 13 }) },
+                )
+            : null,
+          // 详情入口。文件名也是入口（见「订单」那一列），这里再给一颗图标按钮，
+          // 别指望所有人都会去点标题。放在最后：它是「看」，前面几个是「改」。
+          h(
+            NButton,
+            {
+              size: 'tiny',
+              quaternary: true,
+              class: '!h-7 !w-7 !p-0',
+              title: '详情与操作记录',
+              onClick: () => openDetail(row),
+            },
+            { icon: () => h(Info, { size: 13 }) },
+          ),
+        ]),
       ]),
   },
 ])
@@ -1524,7 +1605,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1400px]">
+  <div>
     <PageHeader
       title="订单台"
       subtitle="接单后即可改状态、下载文件"
@@ -1548,7 +1629,8 @@ onBeforeUnmount(() => {
             {{ badge.label }}
           </span>
         </span>
-        <!-- 取件核对是柜台最常用的那个动作，所以它是主按钮（这一排里唯一的实心按钮）。
+        <!-- 取件核对是柜台最常用的那个动作，所以它是主按钮 —— 也是这一屏唯一的一颗主按钮
+             （行里的「接单」因此是默认按钮，见列定义里的注释）。
              它是个弹窗而不是路由页：交件时手不能离开这一屏，跳走再跳回来会把
              后面的列表翻页和筛选全部重置掉。 -->
         <NButton size="small" type="primary" class="!font-bold" @click="pickupOpen = true">
@@ -1566,13 +1648,29 @@ onBeforeUnmount(() => {
       </template>
     </PageHeader>
 
+    <!-- 指标卡的错峰挂在一层包裹上、不挂在卡片自己身上：卡片是 .panel-raised，本来就在装配
+         序列里（面板让开后逐个落位）。两套入位挂在同一个元素上会打架 —— 装配窗口到点摘类的
+         那一刻，animation-name 从装配那一支换回错峰那一支，浏览器会新建一段动画，卡片落座
+         之后整排再闪一次。包裹管「挂上来就错峰」，卡片管装配里的落位。 -->
     <div class="motion-stagger mb-4 grid grid-cols-2 gap-3 sm:grid-cols-6">
-      <StatCard label="本页订单" :value="orders.length" :icon="Package" />
-      <StatCard label="本页待接单" :value="poolSummary.pool" accent />
-      <StatCard label="本页待计费" :value="poolSummary.unpriced" />
-      <StatCard label="本页我接的" :value="poolSummary.mine" />
-      <StatCard label="本页可取件" :value="poolSummary.ready" />
-      <StatCard label="本页未取件" :value="poolSummary.unclaimed" />
+      <div>
+        <StatCard label="本页订单" :value="orders.length" :icon="Package" class="h-full" />
+      </div>
+      <div>
+        <StatCard label="本页待接单" :value="poolSummary.pool" accent class="h-full" />
+      </div>
+      <div>
+        <StatCard label="本页待计费" :value="poolSummary.unpriced" class="h-full" />
+      </div>
+      <div>
+        <StatCard label="本页我接的" :value="poolSummary.mine" class="h-full" />
+      </div>
+      <div>
+        <StatCard label="本页可取件" :value="poolSummary.ready" class="h-full" />
+      </div>
+      <div>
+        <StatCard label="本页未取件" :value="poolSummary.unclaimed" class="h-full" />
+      </div>
     </div>
 
     <div class="panel mb-3 flex flex-wrap items-center gap-2 p-2.5">
@@ -1642,7 +1740,10 @@ onBeforeUnmount(() => {
       <span class="tech-label ml-auto text-ink-3 tech-label--cn text-xs">共 {{ total }} 条</span>
     </div>
 
-    <div class="bracket panel overflow-hidden">
+    <!-- 表格住在 panel-raised 上：它是一件「物」，框用墨线的最高档，与筛选栏那种「分隔」的框分开。
+         窄屏的卡片列表也在这一层里，**不另套 .panel**：这层 .panel 本身就是实底（白面 + 四面框），
+         卡片靠 border-b 分行，读成「一张画好线的表」；再套一层会在框里多出一圈双线。 -->
+    <div ref="listEl" class="bracket panel panel-raised overflow-hidden">
       <div v-if="loading && !orders.length" class="flex flex-col gap-2 p-3">
         <NSkeleton v-for="index in 5" :key="index" height="52px" :sharp="false" />
       </div>
@@ -1677,27 +1778,32 @@ onBeforeUnmount(() => {
         :scroll-x="ORDER_TABLE_MIN_WIDTH"
         size="small"
         :row-key="(row: Order) => row.id"
+        :row-props="orderRowProps"
         :expanded-row-keys="expandedKeys"
         @update:expanded-row-keys="onExpandedKeysChange"
         sticky-expanded-rows
       />
 
       <!-- 窄屏：卡片。入场规则与学生端订单列表一致：10 秒轮询下只有新单会动。
-           宽屏那张 NDataTable 是组件内部渲染的行，套不上 TransitionGroup，所以桌面端没有这项。 -->
+           宽屏那张 NDataTable 是组件内部渲染的行，套不上 TransitionGroup，所以走纸那一段
+           挂在行属性上（见 orderRowProps）。
+           减少动效下只淡入：位移那一支（motion-reduce）把横向的进入距离归零。 -->
       <TransitionGroup
         v-else
         tag="ul"
         class="flex list-none flex-col p-0"
-        enter-active-class="transition duration-[var(--motion-dur-base)] ease-out"
-        enter-from-class="opacity-0 translate-x-1"
+        enter-active-class="transition duration-[var(--motion-dur-base)] ease-out motion-reduce:duration-[var(--motion-dur-fast)]"
+        enter-from-class="opacity-0 translate-x-1 motion-reduce:translate-x-0"
         leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
         leave-to-class="opacity-0"
         move-class="transition duration-[var(--motion-dur-base)] ease-out"
       >
+        <!-- 卡片自己定位、带上行号：状态变了的那一张要「扫描复核」（见脚本里的 rescanRows）。 -->
         <li
           v-for="order in orders"
           :key="order.id"
-          class="border-b p-3.5 last:border-b-0"
+          class="relative border-b p-3.5 last:border-b-0"
+          :data-row-id="order.id"
           style="border-color: var(--border)"
         >
           <div class="flex items-start justify-between gap-3">
@@ -1726,7 +1832,7 @@ onBeforeUnmount(() => {
               <div v-if="(order.file_count ?? 0) > 1" class="mt-1">
                 <button
                   type="button"
-                  class="inline-flex items-center gap-0.5 text-2xs text-ink-3 hover:text-ink-1"
+                  class="inline-flex items-center gap-0.5 text-xs text-ink-3 hover:text-ink-1"
                   :aria-expanded="expandedKeys.includes(order.id) ? 'true' : 'false'"
                   @click="toggleExpand(order)"
                 >
@@ -1764,7 +1870,7 @@ onBeforeUnmount(() => {
                           下载
                         </NButton>
                       </div>
-                      <div class="truncate pl-5 text-2xs text-ink-3">
+                      <div class="truncate pl-5 text-xs text-ink-3">
                         {{ fileGradeOf(order, file) }}
                         · {{ file.copies ?? order.copies ?? 1 }} 份
                         <template v-if="fileDuplexOf(order, file)"> · {{ fileDuplexOf(order, file) }}</template>
@@ -1785,7 +1891,7 @@ onBeforeUnmount(() => {
                 <span
                   v-if="isBotOrder(order)"
                   class="shrink-0 border px-1 text-2xs whitespace-nowrap"
-                  style="color: var(--secondary); border-color: var(--accent-tint-border)"
+                  style="color: var(--secondary); border-color: var(--accent-text)"
                   :title="`来源 · ${ORDER_SOURCE_LABELS[ORDER_SOURCE_BOT]}`"
                 >{{ ORDER_SOURCE_BOT_LABEL_SHORT }}</span>
                 <span class="truncate text-2xs text-ink-3">
@@ -1892,11 +1998,11 @@ onBeforeUnmount(() => {
                  （这里原本套着一层 NTooltip，v-if 曾经放进 #trigger 里，
                  订单被接单后插槽变空，Naive UI 抛 slot[trigger] should have
                  exactly one child。现在整个 Tooltip 都没了，坑跟着消失 ——
-                 但别再把 v-if 往 #trigger 里面塞。） -->
+                 但别再把 v-if 往 #trigger 里面塞。）
+                 默认按钮而不是主按钮，口径同宽屏那一列：这一屏唯一的主按钮是页头的「取件核对」。 -->
             <NButton
               v-if="order.claimed_by === null"
               size="tiny"
-              type="primary"
               :loading="busyIds.has(order.id)"
               @click="claim(order)"
             >
@@ -1904,10 +2010,14 @@ onBeforeUnmount(() => {
               接单
             </NButton>
 
+            <!-- 「计费 / 改价」与宽屏同一副样子：无底的轻动作；还没定价时是 primary 态的
+                 quaternary，文字靠 .btn-accent-ink 收成古铜（Naive 会把它染成荧光黄，
+                 浅底上约 1.1:1）。原先未计费时它是一颗实心按钮 —— 同一张卡里就有了第二颗黄的。 -->
             <NButton
               size="tiny"
-              :quaternary="order.price !== null && order.price !== undefined"
+              quaternary
               :type="order.price === null || order.price === undefined ? 'primary' : 'default'"
+              :class="order.price === null || order.price === undefined ? 'btn-accent-ink' : undefined"
               :disabled="!canPrice(order)"
               :title="priceBlockReason(order) ?? undefined"
               @click="openPrice(order)"
@@ -1982,7 +2092,7 @@ onBeforeUnmount(() => {
       </TransitionGroup>
     </div>
 
-    <div v-if="total > size" class="mt-4 flex justify-center">
+    <div v-if="total > size" class="mt-4 flex justify-center" data-asm>
       <NPagination
         :page="page"
         :page-size="size"

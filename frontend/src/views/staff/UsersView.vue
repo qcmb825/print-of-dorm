@@ -12,7 +12,7 @@
  *
  *  列表能看到哪些行同样是后端在 SQL 层定的：普通管理员的响应里根本没有默认管理员那一行，
  *  拿都拿不到，也就无从泄露。 */
-import { computed, h, onMounted, reactive, ref, watch } from 'vue'
+import { computed, h, onMounted, reactive, ref, watch, type HTMLAttributes } from 'vue'
 import {
   Eye,
   KeyRound,
@@ -50,6 +50,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import RoleTag from '@/components/RoleTag.vue'
 import { confirmAction } from '@/composables/feedback'
+import { replay, rowEnterProps } from './motion-kit'
 import { useAuthStore } from '@/stores/auth'
 import { shortTime } from '@/utils/format'
 import {
@@ -144,6 +145,29 @@ const filtered = computed(() => {
       .includes(needle)
   })
 })
+
+/* ── 行的走纸 ────────────────────────────────────────────────────────────
+ * 搜索、换角色筛选之后，筛出来的那批行逐排入位（与订单台同一套，见 motion-kit.ts）。
+ * 只认「名单变了」：一次操作之后重拉回来的还是同一批人，不重播 ——
+ * 按刷新了就动，是最糟的一类动效（无信息、有干扰）。首批交给装配：行本来就在序列里。 */
+const rowsEntering = ref(false)
+const tableEl = ref<HTMLElement | null>(null)
+let seenRowKey: string | null = null
+
+watch(
+  () => filtered.value.map((user) => user.id).join(','),
+  async (key) => {
+    const first = seenRowKey === null
+    const changed = key !== seenRowKey
+    seenRowKey = key
+    if (first || !changed) return
+    await replay(rowsEntering, tableEl.value)
+  },
+)
+
+function userRowProps(_row: AdminUser, index: number): HTMLAttributes {
+  return rowsEntering.value ? rowEnterProps(index, true) : {}
+}
 
 /** 拉全量名单。
  *
@@ -438,7 +462,7 @@ async function saveProfile(target: AdminUser): Promise<void> {
 async function savePassword(target: AdminUser): Promise<void> {
   await adminApi.resetPassword(target.id, newPassword.value)
   // 回执里绝不重复密码本身：提示会挂在屏幕上，密码就跟着被截图了。
-  message.success(`「${target.nickname}」的密码已重置 · 请转告本人`)
+  message.success(`「${target.nickname}」的密码已重置 · 转告本人`)
 }
 
 async function sendTicket(target: AdminUser): Promise<void> {
@@ -532,7 +556,7 @@ const columns = computed<DataTableColumns<AdminUser>>(() => {
         if (!qq && !other) return h('span', { class: 'text-xs text-ink-3' }, '—')
         const lines = []
         if (qq) lines.push(h('span', { class: 'tnum truncate text-xs' }, `QQ ${qq}`))
-        if (other) lines.push(h('span', { class: 'truncate text-2xs text-ink-3' }, other))
+        if (other) lines.push(h('span', { class: 'truncate text-xs text-ink-3' }, other))
         // 没有 QQ 号时把话说清楚：这不算「联系方式填得不对」，
         // 而是根本没有能推出发件邮箱的联系方式 —— 取件提醒发不到他手上，
         // 得有人去补一个。没有这行字，管理员只会以为这人留的是别的联系方式。
@@ -540,7 +564,7 @@ const columns = computed<DataTableColumns<AdminUser>>(() => {
           lines.push(
             h(
               'span',
-              { class: 'text-2xs', style: { color: 'var(--warn)' } },
+              { class: 'text-xs', style: { color: 'var(--warn)' } },
               '缺 QQ 号 · 收不到取件邮件',
             ),
           )
@@ -681,7 +705,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1400px]">
+  <div>
     <PageHeader
       title="账号管理"
       subtitle="名单对全体管理员可见 · 改角色 / 禁用 / 注销写入审计日志"
@@ -742,6 +766,7 @@ onMounted(load)
     <p
       v-if="withPassword"
       class="mb-3 border px-3 py-2 text-xs"
+      data-asm
       style="
         border-color: var(--warn-tint-border);
         background-color: var(--warn-tint);
@@ -751,7 +776,8 @@ onMounted(load)
       正在显示全部账号的明文密码 · 已记入安全日志，勿截图、勿外传
     </p>
 
-    <div class="bracket panel overflow-hidden">
+    <!-- 表格住在 panel-raised 上：它是一件「物」，框用墨线的最高档。 -->
+    <div ref="tableEl" class="bracket panel panel-raised overflow-hidden">
       <div v-if="loading && !users.length" class="flex flex-col gap-2 p-3">
         <NSkeleton v-for="index in 6" :key="index" height="48px" :sharp="false" />
       </div>
@@ -767,6 +793,7 @@ onMounted(load)
         size="small"
         :scroll-x="TABLE_MIN_WIDTH"
         :row-key="(row: AdminUser) => row.id"
+        :row-props="userRowProps"
       />
     </div>
 
@@ -905,7 +932,13 @@ onMounted(load)
       <template #footer>
         <div class="flex justify-end gap-2">
           <NButton quaternary @click="dialog.show = false">取消</NButton>
-          <NButton type="primary" :disabled="!canConfirm" :loading="submitting" @click="confirmDialog">
+          <NButton
+            type="primary"
+            :disabled="!canConfirm"
+            :title="dialogIssue ?? undefined"
+            :loading="submitting"
+            @click="confirmDialog"
+          >
             {{ DIALOG_TITLES[dialog.kind] }}
           </NButton>
         </div>

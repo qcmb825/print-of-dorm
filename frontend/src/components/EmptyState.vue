@@ -19,8 +19,13 @@
  *  所以给一次写入的动作是合理的，也是这一层唯一的动效。
  *  **只打在编号上**：主文与提示是第一眼要读的内容，不能有打字过程。
  *  减少动效下整行直接出现（见 useTypewriter 的注释）。
+ *
+ *  换场里挂上来时（空列表那一页），打字等面板让开、再留出与整块入位相同的一段延迟才开始 ——
+ *  换手那一帧这一块还压在闸板底下，挂上来就打，等闸板让开时字已经打完了（见 whenRevealed）。
+ *  就地出现（筛完列表变空）时 whenRevealed 立即兑现，不等。
  */
-import { useTypewriter } from '@/composables/motion'
+import { onBeforeUnmount, ref } from 'vue'
+import { prefersReducedMotion, revealDelayMs, useTypewriter, whenRevealed } from '@/composables/motion'
 const props = withDefaults(
   defineProps<{
     /** 编号读数，例如 '00 / QUEUE EMPTY'、'ERR / 404' */
@@ -35,16 +40,40 @@ const props = withDefaults(
   { tone: 'quiet' },
 )
 
-const { text: typedCode, typing } = useTypewriter(() => props.code)
+/** 编号什么时候可以开始打：没露面之前源值是空串，打字机什么都不做。 */
+const revealed = ref(false)
+let revealTimer: ReturnType<typeof setTimeout> | undefined
+void whenRevealed().then((waited) => {
+  if (!waited || prefersReducedMotion.value) {
+    revealed.value = true
+    return
+  }
+  // 与第一块整块入位的延迟同一段（见 route-veil.ts 的 revealDelayMs）。
+  revealTimer = setTimeout(() => {
+    revealTimer = undefined
+    revealed.value = true
+  }, revealDelayMs())
+})
+onBeforeUnmount(() => {
+  if (revealTimer !== undefined) clearTimeout(revealTimer)
+})
+
+const { text: typedCode, typing } = useTypewriter(() => (revealed.value ? props.code : ''))
 </script>
 
 <template>
   <div class="grid place-items-center py-6">
-    <div class="bracket-lg w-full max-w-sm px-5 py-6 text-center" style="--bracket-arm: 20px">
+    <!-- empty-state：括角挂上来时咬合一次（样式见 base.css 的 .empty-state），
+         与进纸口那副括角是同一个动作 —— 取景框先框住，里头的东西再报出来。 -->
+    <div
+      class="bracket-lg empty-state w-full max-w-sm px-5 py-6 text-center"
+      style="--bracket-arm: 20px"
+    >
       <span class="readout" :style="tone === 'alarm' ? { color: 'var(--err)' } : undefined">
         {{ typedCode }}<span v-if="typing" class="caret" aria-hidden="true" />
       </span>
-      <div v-if="$slots.icon" class="mt-3 flex justify-center text-ink-4" aria-hidden="true">
+      <!-- 插图是图形，要看得见：取三级墨。四级的 45% 墨在满页硬线中间读成「没画完」。 -->
+      <div v-if="$slots.icon" class="mt-3 flex justify-center text-ink-3" aria-hidden="true">
         <slot name="icon" />
       </div>
       <p class="mt-3 text-sm font-semibold" role="status">{{ title }}</p>

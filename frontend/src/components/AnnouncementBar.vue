@@ -52,18 +52,20 @@ const authorLine = computed(() => {
     leave-active-class="transition duration-[var(--motion-dur-fast)] ease-out"
     leave-to-class="-translate-y-2 opacity-0"
   >
+    <!-- 留白与栏宽读外壳的 --shell-*（.shell-gutter / .shell-column）：
+         公告条的左右边缘与下面内容区的边缘落在同一条线上。 -->
     <div
       v-if="store.visible && announcement"
       :key="announcement.id"
-      class="px-3 pt-3 pb-3 sm:px-5 sm:pt-4 sm:pb-4"
+      class="shell-gutter pt-3 pb-3 sm:pt-4 sm:pb-4"
     >
       <section
         role="status"
         aria-label="站点公告"
-        class="hazard-left mx-auto flex max-w-6xl items-start gap-3 border p-3 sm:p-4"
+        class="hazard-left shell-column flex items-start gap-3 border p-3 sm:p-4"
         :style="{
           backgroundColor: 'var(--paper)',
-          borderColor: 'var(--paper-line)',
+          borderColor: 'var(--border)',
           color: 'var(--paper-ink)',
         }"
       >

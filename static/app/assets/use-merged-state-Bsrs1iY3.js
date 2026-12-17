@@ -1,0 +1,1 @@
+import{L as e,yt as t}from"./client-BEiZIFW6.js";function n(n,r){return t(n,e=>{e!==void 0&&(r.value=e)}),e(()=>n.value===void 0?r.value:n.value)}export{n as t};

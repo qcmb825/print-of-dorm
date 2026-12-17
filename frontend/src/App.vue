@@ -8,13 +8,16 @@ import TransitionReceipt from '@/components/TransitionReceipt.vue'
 import RouteTransition from '@/components/RouteTransition.vue'
 import RouteVeil from '@/components/RouteVeil.vue'
 import { useThemeStore } from '@/stores/theme'
-import { usePointerParallax } from '@/composables/motion'
+import { useNavigationAck, usePointerParallax } from '@/composables/motion'
+import { veilTargetOf } from '@/composables/route-veil'
 
 const theme = useThemeStore()
 const route = useRoute()
 
 // 指针视差：减少动效与触屏情况下它什么都不做（见 composables/motion.ts）
 usePointerParallax()
+// 导航起手：点下导航的那一刻换场层就开始闭锁，不等路由提交（理由见 composables/nav-ack.ts）
+useNavigationAck()
 
 /** 外壳只在登录、学生、管理三种结构互换时切一次，子页面由各自布局处理。
  *  子页导航不改变这个 key，所以外壳那层 Transition 不会被内层导航连带触发。 */
@@ -68,20 +71,11 @@ watch(
   { immediate: true },
 )
 
-/** 外壳档的场记读数。必须在这里写死，不能从 route.meta 取：换场那一刻读到的 meta
+/** 外壳档的场记读数。必须写死，不能从 route.meta 取：换场那一刻读到的 meta
  *  是**目标页**的，登录 → 学生端会读到「下单打印」，而这一层换掉的是整个外壳，
- *  说「学生端」才对。代号走等宽大写，是站内 .tech-label 既有的语气。 */
-
-const shellLabel = computed(() => {
-  switch (shellTransitionKey.value) {
-    case 'guest':
-      return { code: 'GUEST', title: '登录入口' }
-    case 'staff':
-      return { code: 'STAFF', title: '管理控制台' }
-    default:
-      return { code: 'STUDENT', title: '学生端' }
-  }
-})
+ *  说「学生端」才对。代号走等宽大写，是站内 .tech-label 既有的语气。
+ *  名字与导航起手时的读数是同一份（见 route-veil.ts 的 SHELL_LABELS），那里也报它。 */
+const shellLabel = computed(() => veilTargetOf(route, shellTransitionKey.value))
 </script>
 
 <template>
@@ -102,8 +96,9 @@ const shellLabel = computed(() => {
       <ContourField class="decor-layer__contours" />
       <!-- 照准环：钉在视口左下角的大尺度仪器。底纹（格/点/等高线）解决的是
            「纹理」，背景要「不空」还需要一件**大尺度的东西**——它的可见部分
-           只有伸进页边的那几段弧，与登录页图纸的罗盘同一件仪器。 -->
-      <span class="decor-layer__compass" />
+           只有伸进页边的那几段弧，与登录页图纸的罗盘同一件仪器。
+           里头那根指针（.decor-layer__needle）在很小的角度里来回照准，是这件仪器「开着」的证据。 -->
+      <span class="decor-layer__compass"><i class="decor-layer__needle" /></span>
     </div>
 
     <NMessageProvider :max="3" placement="top">

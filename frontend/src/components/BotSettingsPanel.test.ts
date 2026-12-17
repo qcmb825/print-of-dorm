@@ -2,6 +2,21 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BotSettingsPanel from './BotSettingsPanel.vue'
 
+// 组件接了动效（办成时的合闸线），而 composables/reduced-motion.ts 在模块加载时就会问一次
+// matchMedia —— jsdom 没有这个接口。vi.hoisted 保证补丁早于上面那行组件导入（口径同 PrinterManager.test.ts）。
+vi.hoisted(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia
+})
+
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   reset: vi.fn(),

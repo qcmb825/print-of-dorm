@@ -169,10 +169,30 @@ async function onRemove(): Promise<void> {
         </NButton>
       </div>
 
-      <p class="text-xs leading-relaxed text-ink-3">
-        PNG / JPG · ≤ 2 MB。用微信「收付款 · 二维码收款」保存的原图最好；
-        截图也可，但不要裁掉四周留白 —— 裁了部分手机扫不出来。
-      </p>
+      <!-- 结尾这段要求写成规格行：格式、大小、用哪张图各占一行（键取原句里的词）。
+           原先是连成一段的四句话，「不要裁掉四周留白」这条最要紧的夹在句尾。 -->
+      <div class="flex flex-col gap-1.5">
+        <div class="field field--cn">
+          <span class="field__k">格式</span>
+          <span class="field__lead" />
+          <span class="field__v">PNG / JPG</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k">大小</span>
+          <span class="field__lead" />
+          <span class="field__v">≤ 2 MB</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k">原图</span>
+          <span class="field__lead" />
+          <span class="field__v">用微信「收付款 · 二维码收款」保存的最好</span>
+        </div>
+        <div class="field field--cn">
+          <span class="field__k">截图</span>
+          <span class="field__lead" />
+          <span class="field__v">也可 · 不要裁掉四周留白 —— 裁了部分手机扫不出来</span>
+        </div>
+      </div>
     </div>
   </NModal>
 </template>
