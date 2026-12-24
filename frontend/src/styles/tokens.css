@@ -33,7 +33,7 @@
    * （#f9f9f9），黑字与纸面的对峙是鹰角式「大气」的一半。暖意靠琥珀与古铜保留，
    * 不靠底色泛黄。所有以暖纸为底的对比度实测值因此只升不降（下方注释保留原实测值，
    * 阈值判定以 audit:contrast 重跑为准）。 */
-  --background: #f8f7f4;
+  --background: #efefec;
   --foreground: #1b1917;
   /* 内容面：**不透明**（2026-12 起，原先是 80% 的白）。
    * 右下角那枚固定定位的幽灵字会从半透明的卡片、指标格、表单面板底下透上来，
@@ -50,7 +50,7 @@
   --secondary: var(--survey-teal);
   --secondary-foreground: #ffffff;
   --muted: var(--sunken-sand);
-  --muted-foreground: #6e675c;
+  --muted-foreground: #5f5f5a;
   /* 通用强调色。全站零消费（只映射到 Tailwind 的 --color-accent），
    * 留着一处是为了让「强调色」这个概念有名字，值跟着 --primary 走。 */
   --accent: var(--primary);
@@ -68,7 +68,7 @@
    * .panel 卡面（不透明的白 --card）7.40:1、
    * accent-tint-soft(13% 琥珀叠页底) 上 6.15:1、--status-ready-bg(#fdf3d7) 上 6.69:1。
    * 小字（≥4.5）与大号字（≥3）都过 AA。 */
-  --accent-text: #7c4a00;
+  --accent-text: #6a4d00;
   /* ── 墨线阶梯 ──────────────────────────────────────────────
    * 三档线全部从暖墨派生，不再用沙色（2026-12「把线和灰加硬」）：
    * 沙色发丝线压在纸底上只有约 1.35:1，面板、表格、指标格、侧栏边缘几乎看不见，
@@ -101,12 +101,12 @@
    * 这六个是「色调来源」，只在这里定值，上面那些语义令牌指向它们。
    * 强调色要换色，改 --endfield-amber 一处即可。
    * 旧名（--industrial-yellow 等）作为别名保留，映射层仍在引用。 */
-  --endfield-amber: #f5a800;
+  --endfield-amber: #ffd60a;
   --survey-teal: #0f766e;
-  --warm-paper: #f8f7f4;
+  --warm-paper: #efefec;
   --warm-ink: #1b1917;
-  --sunken-sand: #eee9dd;
-  --hairline-sand: #dcd6c6;
+  --sunken-sand: #e4e4e0;
+  --hairline-sand: #d2d2cd;
   --industrial-yellow: var(--endfield-amber);
   --tech-cyan: var(--survey-teal);
   --deep-void: var(--sunken-sand);
@@ -123,13 +123,13 @@
    * 暖底版全套实测（文字压页面底 #f6f3ec）：
    * pending 5.35、printing 4.94、ready 6.68、done 4.53、unpriced 6.30、unclaimed 5.07。 */
   --status-pending: #57534e;
-  --status-pending-bg: #f5f0e6;
+  --status-pending-bg: #ececea;
   --status-printing: var(--survey-teal);
   --status-printing-bg: #e4f2ef;
   /* 「可取件」的黄与管理员角色徽章的黄，都跟着强调色走：
    * 调色板里只允许存在一个「黄」（琥珀面）与一个「古铜」（线/字）。 */
   --status-ready: var(--accent-text);
-  --status-ready-bg: #fdf3d7;
+  --status-ready-bg: #fff5c8;
   /* 已取件的绿比 --ok 深一档：它还要压自己的浅绿底（#166534 压 #e2f4e4 实测 6.21:1，
    * 而 #15803d 只有 4.37:1）。--ok 只压页面底（4.53:1），不需要跟着动。 */
   --status-done: #166534;
@@ -155,11 +155,11 @@
   --role-user: var(--survey-teal);
   --role-user-bg: #e4f2ef;
   --role-admin: var(--accent-text);
-  --role-admin-bg: #fdf3d7;
+  --role-admin-bg: #fff5c8;
   --role-super: var(--role-admin);
   --role-super-bg: var(--role-admin-bg);
 
-  --ok: #15803d;
+  --ok: #137336;
   --err: #b91c1c;
   /* 警告文字。比常见的琥珀再深一档：它要压的底有两种 —— 页面底与 **下沉面 --muted**
      （设置页那几张卡片就是），实测 5.22:1 / 4.77:1，两底都过 AA。 */
@@ -174,14 +174,14 @@
    *
    * 描边单独走 --accent-text 而不是琥珀：琥珀的低透明度叠在页底上会与底不可分辨，
    * 取 --accent-text 的 34% 仍是「淡古铜描边」的观感，但看得见。 */
-  --accent-tint: rgb(245 168 0 / 0.1);
-  --accent-tint-soft: rgb(245 168 0 / 0.13);
+  --accent-tint: rgb(255 214 10 / 0.12);
+  --accent-tint-soft: rgb(255 214 10 / 0.16);
   /* 上面两支的**实底版**：给不透明的白面用（工单行的悬停、次级按钮的悬停、强调格）。
    * 半透明的那两支一旦铺在实底面上，会把面自己的白一起替换掉 —— 面于是又变透明，
    * 幽灵字从底下透回来。数值 = 同一比例的琥珀预先叠在白面上。
    * 要读进 Naive 的也是这一对，所以写成十六进制而不是 color-mix。 */
-  --accent-tint-solid: #fef6e6;
-  --accent-tint-soft-solid: #fef4de;
+  --accent-tint-solid: #fffae2;
+  --accent-tint-soft-solid: #fff8d9;
   --accent-tint-border: color-mix(in srgb, var(--accent-text) 34%, transparent);
   --warn-tint: rgb(245 158 11 / 0.1);
   --warn-tint-border: rgb(245 158 11 / 0.4);
@@ -190,7 +190,7 @@
    * 与 --card 同值但不合并 —— 内容面与控件面是两个语义：哪天要让输入框
    * 从白面上分出来，改这一支是局部的，不会连带整页的面板。 */
   --surface-overlay: #ffffff;
-  --surface-table-head: #faf7f0;
+  --surface-table-head: #f5f5f3;
   --surface-input: #ffffff;
   --surface-tooltip: #1b1917;
 
@@ -217,13 +217,13 @@
    * 深墨写在深纸上都会看不见。所以正文色上屏前要过一道 WCAG 对比度检查，
    * 不够就回落到 --paper-ink（它与纸面同属一套令牌，必然可读）。
    * 判定逻辑在 theme/color.ts 的 readableInk()，深浅两个方向都会触发。 */
-  --paper: #fffdf8;
-  --paper-line: #e7e2d4;
+  --paper: #ffffff;
+  --paper-line: #e3e3de;
   --paper-ink: #23201b;
   /* 纸面上的强调色（公告条上那些小图标）。纸面接近纯色，
    * 所以它属于「线状/小图形」用途，走 --accent-text。 */
   --paper-accent: var(--accent-text);
-  --paper-muted: #6e675c;
+  --paper-muted: #5f5f5a;
 
   /* ── 遮罩阶梯（scrim）─────────────────────────────────────────
    * 这套语言**不用投影表达层级**，用黑色半透明遮罩：把下层压暗来突出上层。
@@ -357,7 +357,7 @@
    * 这一支像上面两条一样**只在这一处声明**，因为它脚下永远是暗面板。
    * 不能用 --accent-tint-border 代替：那一支是古铜系，铺到暗面板上比面板本身
    * 还暗，发光会变成一块脏斑。 */
-  --veil-accent-tint: rgb(245 168 0 / 0.38);
+  --veil-accent-tint: rgb(255 214 10 / 0.38);
 
   /* 中心读数里的青色一支（英文引导行、页名代号）。**不能直接用 --secondary**：
      面板恒为暗底，而 --secondary 是 #0f766e，铺在暗面板上小字不达 WCAG AA。

@@ -1,0 +1,972 @@
+/* ═══════════════════════════════════════════════════════════════════════
+ * 海报层 —— 「黑 / 白 / 一种黄」的宣传片构图。
+ *
+ * 这一层叠在 base.css 之后、**不分层**：base.css 自己也有大段无层级规则，
+ * 排在它后面、同特异度时按源序取胜；要压过模板里内联 style 的几处才写 !important。
+ *
+ * 构图的三条原则（不是取值，是取舍）：
+ *   1. 尺度落差：每一屏只有一件「巨大」的东西（巨号编号 / 出血拉丁字），其余都很小。
+ *      上一版的问题不是装饰不够，是所有装饰都一样大，读成一层均匀的噪点。
+ *   2. 恒暗的结构面：导航、登录海报与焦点读数卡是墨面，其余内容是亮面。
+ *      黑管框架与焦点，白管数据，黄只出现在「动作」与「此处」。
+ *   3. 纹理只住在墨面上、只住在空白处（网点、套准角、条码），从不压在可读字上。
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --poster-ink: #0c0c0d;
+  --poster-ink-2: #161618;
+  --poster-on: #f1f1ee;
+  --poster-dim: #a7a7a2;
+  --poster-line: rgb(255 255 255 / 0.18);
+}
+
+/* ── 底：撤掉暖色地形与像元，留大格线 ─────────────────────────────── */
+.decor-layer__contours,
+.decor-layer__compass {
+  display: none !important;
+}
+
+.sheet {
+  background-image: none;
+}
+
+/* 幽灵字：从 12% 的琥珀改成墨色描边 —— 描边的巨字是「被裁掉的字形」，
+   实心的淡色巨字读起来是一块水渍。 */
+.watermark {
+  color: transparent;
+  -webkit-text-stroke: 1.5px rgb(12 12 13 / 0.1);
+  font-size: clamp(150px, 20vw, 380px);
+}
+
+/* ── 公告条（AnnouncementBar）：紧凑的工业通告带 ─────────────────── */
+.notice-bar {
+  position: relative;
+  border-width: 1.5px !important;
+  box-shadow: 4px 4px 0 rgb(12 12 13 / 0.12);
+}
+
+.notice-bar__tag {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 72px;
+  padding: 10px 12px;
+  background: var(--poster-ink);
+  color: var(--primary);
+  font-family: var(--stack-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  line-height: 1;
+}
+
+.notice-bar__tag::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--primary);
+  content: '';
+}
+
+@media (width < 40rem) {
+  .notice-bar__tag {
+    min-width: 48px;
+    padding: 8px 6px;
+  }
+
+  .notice-bar__tag span {
+    display: none;
+  }
+}
+
+/* ── 学生端顶栏：墨条 ─────────────────────────────────────────────── */
+[data-shell='student'] > header {
+  background-color: var(--poster-ink) !important;
+  border-bottom: 3px solid var(--primary) !important;
+  color: var(--poster-on);
+  --annotate-ink: var(--poster-dim);
+}
+
+[data-shell='student'] > header .tech-label.text-ink-3,
+[data-shell='staff'] > aside .tech-label.text-ink-3 {
+  color: var(--poster-dim);
+}
+
+/* 品牌方块：墨面上换成实心黄块 + 墨色图标 */
+[data-shell='student'] > header a[href='/'] > span:first-child,
+[data-shell='staff'] > aside a[href='/'] > span:first-child {
+  background-color: var(--primary) !important;
+  border-color: var(--primary) !important;
+  color: var(--poster-ink) !important;
+}
+
+[data-shell='student'] > header .nav-link,
+[data-shell='staff'] > aside .nav-link {
+  color: #b9b9b5 !important;
+  background-color: transparent !important;
+}
+
+[data-shell='student'] > header .nav-link:hover,
+[data-shell='staff'] > aside .nav-link:hover {
+  color: var(--poster-on) !important;
+  background-color: rgb(255 255 255 / 0.08) !important;
+}
+
+[data-shell='student'] > header .nav-link--active,
+[data-shell='staff'] > aside .nav-link--active,
+[data-shell='student'] > header .nav-link--active:hover,
+[data-shell='staff'] > aside .nav-link--active:hover {
+  color: var(--poster-ink) !important;
+  background-color: var(--primary) !important;
+}
+
+[data-shell='student'] > header .nav-slider,
+[data-shell='staff'] > aside .nav-slider {
+  background-color: var(--poster-on);
+}
+
+/* 学生端顶栏的账号按钮：黄底墨字头像 + 浅色昵称 */
+[data-shell='student'] > header .n-button {
+  color: var(--poster-on) !important;
+}
+
+[data-shell='student'] > header .n-button:hover {
+  background-color: rgb(255 255 255 / 0.08) !important;
+}
+
+[data-shell='student'] > header .n-button span.size-7 {
+  background-color: var(--primary) !important;
+  color: var(--poster-ink) !important;
+}
+
+/* ── 学生端窄屏底部导航：同色墨条，上下呼应 ─────────────────────── */
+[data-shell='student'] > nav.fixed {
+  background-color: var(--poster-ink) !important;
+  border-top: 2px solid var(--primary) !important;
+  --tick-color: rgb(255 255 255 / 0.16);
+}
+
+[data-shell='student'] > nav.fixed .nav-link {
+  color: var(--poster-dim) !important;
+}
+
+[data-shell='student'] > nav.fixed .nav-link--active {
+  color: var(--primary) !important;
+  clip-path: none;
+}
+
+[data-shell='student'] > nav.fixed .nav-slider {
+  background-color: var(--primary);
+}
+
+/* ── 管理端侧栏：整柱墨面（从品牌到封条浑然一体）────────────────── */
+[data-shell='staff'] > aside {
+  background-color: var(--poster-ink);
+  border-color: var(--poster-ink) !important;
+  color: var(--poster-on);
+  --tick-color: rgb(255 255 255 / 0.16);
+  --annotate-ink: var(--poster-dim);
+}
+
+[data-shell='staff'] > aside > nav::before {
+  display: block;
+  margin: 4px 16px 10px;
+  color: var(--poster-dim);
+  font-family: var(--stack-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.22em;
+  content: 'CONSOLE // INDEX' / '';
+}
+
+/* 侧栏底部账号区：融入整柱墨面，不再是一块突兀的白卡 */
+[data-shell='staff'] > aside > div.mt-auto {
+  background-color: var(--poster-ink-2) !important;
+  border-top: 1px solid var(--poster-line) !important;
+  color: var(--poster-on);
+}
+
+[data-shell='staff'] > aside > div.mt-auto .n-button {
+  color: var(--poster-on) !important;
+}
+
+[data-shell='staff'] > aside > div.mt-auto .n-button:hover {
+  background-color: rgb(255 255 255 / 0.08) !important;
+}
+
+[data-shell='staff'] > aside > div.mt-auto .n-button span.size-7 {
+  background-color: var(--primary) !important;
+  color: var(--poster-ink) !important;
+}
+
+[data-shell='staff'] > aside > div.mt-auto .icon-btn {
+  color: var(--poster-on) !important;
+}
+
+[data-shell='staff'] > aside > div.mt-auto .icon-btn:hover {
+  background-color: rgb(255 255 255 / 0.1) !important;
+  color: var(--primary) !important;
+}
+
+/* ── 页头（PageHeader）──────────────────────────────────────────── */
+.ph {
+  position: relative;
+  margin-bottom: 2.25rem;
+}
+
+.ph__meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  color: var(--text-secondary);
+  font-family: var(--stack-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.2em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ph__code {
+  padding: 4px 8px 3px;
+  background: var(--poster-ink);
+  color: var(--primary);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.ph__en {
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+.ph__meta-rule {
+  flex: 1;
+  min-width: 24px;
+  height: 7px;
+  background:
+    linear-gradient(var(--border), var(--border)) left center / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 8px) left bottom / 100% 4px no-repeat;
+}
+
+.ph__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px clamp(16px, 2.4vw, 34px);
+  isolation: isolate;
+}
+
+/* 巨号编号：描边空心字 + 骑在字脚的黄垫块。整页唯一「巨大」的东西。 */
+.ph__index {
+  position: relative;
+  flex: none;
+  margin-bottom: -0.03em;
+  color: transparent;
+  font-family: var(--stack-heading);
+  font-size: clamp(88px, 10.5vw, 160px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 0.74;
+  -webkit-text-stroke: 1.8px var(--poster-ink);
+  user-select: none;
+}
+
+.ph__index::after {
+  position: absolute;
+  z-index: -1;
+  right: -0.16em;
+  bottom: -0.03em;
+  left: 0.1em;
+  height: 0.42em;
+  background: var(--primary);
+  clip-path: polygon(0.14em 0, 100% 0, calc(100% - 0.14em) 100%, 0 100%);
+  content: '';
+}
+
+.ph--md .ph__index {
+  font-size: clamp(72px, 7.5vw, 118px);
+}
+
+.ph__titles {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.ph__title {
+  margin: 0;
+  font-family: var(--stack-heading);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 0.98;
+}
+
+.ph__title--lg {
+  font-size: clamp(44px, 5.5vw, 88px);
+}
+
+.ph__title--md {
+  font-size: clamp(36px, 4.2vw, 64px);
+}
+
+.ph__desc {
+  max-width: 44rem;
+  margin: 12px 0 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--primary);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.ph__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.ph__rule {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.ph__rule-block {
+  position: relative;
+  flex: none;
+  width: 82px;
+  height: 10px;
+  background: var(--poster-ink);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
+.ph__rule-line {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  background: var(--poster-ink);
+}
+
+.ph__rule-line::before {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 28px;
+  height: 10px;
+  background: var(--primary);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  content: '';
+}
+
+.ph__rule-tag {
+  flex: none;
+  color: var(--text-tertiary);
+  font-family: var(--stack-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}
+
+@media (width < 40rem) {
+  .ph__sync,
+  .ph__rule-tag {
+    display: none;
+  }
+
+  .ph__index,
+  .ph--md .ph__index {
+    font-size: 62px;
+  }
+
+  .ph__body {
+    align-items: center;
+  }
+
+  .ph__actions {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  .ph__rule {
+    margin-top: 16px;
+  }
+}
+
+/* ── 仪表卡（StatCard）与小读数格（StatCell）────────────────────── */
+.panel-raised {
+  border-top: 3px solid var(--poster-ink) !important;
+}
+
+.stat-card {
+  position: relative;
+  border: 1px solid var(--border-strong);
+  border-top: 3px solid var(--poster-ink) !important;
+  transition:
+    transform var(--motion-dur-fast) var(--motion-ease-out),
+    box-shadow var(--motion-dur-fast) var(--motion-ease-out),
+    border-color var(--motion-dur-fast) ease;
+}
+
+.stat-card:hover {
+  border-color: var(--poster-ink);
+  transform: translate(-2px, -2px);
+  box-shadow: 4px 4px 0 var(--poster-ink);
+}
+
+.stat-card__value {
+  font-size: clamp(34px, 3vw, 48px) !important;
+  letter-spacing: -0.02em;
+}
+
+/* 焦点仪表卡：反白墨面 + 顶部黄梁 + 亮黄巨数（一页只给少数几格，压住视觉重心） */
+.stat-card--accent {
+  background-color: var(--poster-ink) !important;
+  background-image: radial-gradient(circle, rgb(255 255 255 / 0.14) 1px, transparent 1.3px);
+  background-size: 8px 8px;
+  background-position: right top;
+  border-color: var(--poster-ink) !important;
+  border-top: 4px solid var(--primary) !important;
+  color: var(--poster-on);
+}
+
+.stat-card--accent::before {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgb(255 214 10 / 0.55) 0 1px,
+    transparent 1px 8px
+  ) !important;
+  border-right-color: rgb(255 255 255 / 0.12) !important;
+}
+
+.stat-card--accent .tech-label {
+  color: var(--poster-on) !important;
+}
+
+.stat-card--accent .stat-card__value {
+  color: var(--primary) !important;
+}
+
+.stat-card--accent .text-ink-3 {
+  color: var(--poster-dim) !important;
+}
+
+.stat-card--accent svg {
+  color: var(--primary) !important;
+}
+
+.stat-card--accent:hover {
+  box-shadow: 5px 5px 0 var(--primary);
+}
+
+/* 小读数格（StatCell） */
+.gauge.panel-raised {
+  border-top: 2px solid var(--poster-ink) !important;
+  border-left: 3px solid var(--poster-ink) !important;
+}
+
+.gauge.panel-raised .value-tick {
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+/* ── 工单行（.wo）：印刷派工单质感 ──────────────────────────────── */
+.wo {
+  border-color: var(--border-strong) !important;
+  transition:
+    background-color var(--motion-dur-fast) ease,
+    box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+}
+
+.wo__bar {
+  width: 4px;
+}
+
+.wo:hover {
+  background-color: #fffbe6;
+  box-shadow: inset 4px 0 0 var(--poster-ink);
+}
+
+/* ── 上传拖拽区：高对比工业投纸口 ───────────────────────────────── */
+.n-upload-dragger {
+  border-width: 2px !important;
+  border-color: var(--poster-ink) !important;
+  background-color: var(--card) !important;
+  transition:
+    background-color var(--motion-dur-fast) ease,
+    box-shadow var(--motion-dur-fast) var(--motion-ease-out) !important;
+}
+
+.n-upload-dragger:hover {
+  background-color: var(--accent-tint-solid) !important;
+  box-shadow: 6px 6px 0 var(--poster-ink);
+}
+
+.drop-chip {
+  background-color: var(--primary) !important;
+  border-color: var(--poster-ink) !important;
+  color: var(--poster-ink) !important;
+}
+
+/* ═══ 登录页：桌面海报 ═════════════════════════════════════════════ */
+.poster {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 52vw;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  overflow: hidden;
+  padding: 38px 64px 38px 52px;
+  background: var(--poster-ink);
+  color: var(--poster-on);
+}
+
+/* 顶部细长黄黑装饰条 */
+.poster::before {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  left: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--primary) 0 120px, rgb(255 255 255 / 0.14) 120px 100%);
+  content: '';
+}
+
+/* 海报与亮面之间的一道黄缝 */
+.poster::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  background: var(--primary);
+  content: '';
+}
+
+.poster__halftone {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle, rgb(255 255 255 / 0.22) 1.1px, transparent 1.5px),
+    linear-gradient(rgb(255 255 255 / 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.04) 1px, transparent 1px);
+  background-size: 9px 9px, 120px 120px, 120px 120px;
+  -webkit-mask-image: radial-gradient(ellipse 75% 68% at 100% 10%, #000 0%, transparent 78%);
+  mask-image: radial-gradient(ellipse 75% 68% at 100% 10%, #000 0%, transparent 78%);
+  pointer-events: none;
+}
+
+.poster__reg {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  background:
+    linear-gradient(var(--poster-dim), var(--poster-dim)) center / 1px 100% no-repeat,
+    linear-gradient(var(--poster-dim), var(--poster-dim)) center / 100% 1px no-repeat;
+  pointer-events: none;
+}
+
+.poster__reg--tl {
+  top: 16px;
+  left: 16px;
+}
+
+.poster__reg--br {
+  right: 22px;
+  bottom: 14px;
+}
+
+.poster__vertical {
+  position: absolute;
+  top: 40px;
+  right: 24px;
+  color: rgb(255 255 255 / 0.5);
+  font-family: var(--stack-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.3em;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  pointer-events: none;
+}
+
+.poster__top {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-right: 8px;
+}
+
+.poster__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.poster__mark {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  background: var(--primary);
+  color: var(--poster-ink);
+}
+
+.poster__brand-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1;
+}
+
+.poster__brand-name strong {
+  font-family: var(--stack-heading);
+  font-size: 17px;
+}
+
+.poster__brand-name span {
+  color: var(--poster-dim);
+  font-family: var(--stack-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.22em;
+}
+
+.poster__meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--poster-dim);
+  font-family: var(--stack-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.16em;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.poster__barcode {
+  width: 66px;
+  height: 30px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--poster-on) 0 2px,
+    transparent 2px 4px,
+    var(--poster-on) 4px 5px,
+    transparent 5px 8px,
+    var(--poster-on) 8px 11px,
+    transparent 11px 13px,
+    var(--poster-on) 13px 14px,
+    transparent 14px 17px
+  );
+}
+
+.poster__giant {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-left: -0.055em;
+  font-family: var(--stack-heading);
+  font-size: min(16.5vw, 29dvh);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 0.8;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.poster__giant-a {
+  color: var(--poster-on);
+}
+
+.poster__giant-b {
+  color: transparent;
+  -webkit-text-stroke: 2px rgb(255 255 255 / 0.65);
+}
+
+.poster__giant-b i {
+  margin-left: 0.04em;
+  color: var(--primary);
+  font-size: 0.13em;
+  font-style: normal;
+  vertical-align: top;
+  -webkit-text-stroke: 0;
+}
+
+/* 横贯的黄板：问候语骑在板上（墨字压黄）。板是伪元素切出来的平行四边形，
+   字本身不被裁 —— clip-path 只用在不载字的装饰件上。 */
+.poster__plate {
+  position: relative;
+  isolation: isolate;
+  max-width: 90%;
+  padding: 18px 56px 20px 0;
+  color: var(--poster-ink);
+}
+
+.poster__plate::before {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: -52px;
+  background: var(--primary);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 44px) 100%, 0 100%);
+  content: '';
+}
+
+.poster__plate-tag {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--stack-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+.poster__plate-tag b {
+  padding: 3px 6px 2px;
+  background: var(--poster-ink);
+  color: var(--primary);
+}
+
+.poster__headline {
+  margin: 10px 0 0;
+  font-family: var(--stack-heading);
+  font-size: clamp(32px, 3.2vw, 50px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+  word-break: keep-all;
+}
+
+.poster__headline em {
+  display: inline-block;
+  margin-left: 0.12em;
+  padding: 0 0.14em;
+  background: var(--poster-ink);
+  color: var(--primary);
+  font-style: normal;
+}
+
+.poster__subline {
+  margin: 8px 0 0;
+  color: rgb(12 12 13 / 0.78);
+  font-family: var(--stack-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.poster__flow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--poster-line);
+  list-style: none;
+}
+
+.poster__flow li {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px 0 0;
+}
+
+.poster__flow li + li {
+  padding-left: 16px;
+  border-left: 1px solid var(--poster-line);
+}
+
+.poster__flow-code {
+  color: var(--primary);
+  font-family: var(--stack-mono);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.poster__flow strong {
+  margin-top: 6px;
+  font-size: var(--text-base);
+}
+
+.poster__flow span:last-child {
+  color: var(--poster-dim);
+  font-size: var(--text-xs);
+}
+
+.poster__foot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.poster__foot p {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.poster__foot p span {
+  color: var(--poster-dim);
+  font-size: var(--text-xs);
+}
+
+.poster__share {
+  display: inline-flex !important;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px !important;
+  background: var(--primary) !important;
+  color: var(--poster-ink) !important;
+  font-size: var(--text-xs) !important;
+  font-weight: 700 !important;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  transition: background-color var(--motion-dur-fast) ease;
+}
+
+.poster__share:hover {
+  background: var(--poster-on) !important;
+}
+
+.poster__share:focus-visible {
+  outline: 2px solid var(--poster-on);
+  outline-offset: 3px;
+}
+
+/* ── 登录卡升级：硬墨框 + 墨色顶栏 + 几何错位墨板 ──────────────── */
+.login-card {
+  border: 2px solid var(--poster-ink) !important;
+}
+
+/* 卡顶部铭牌栏做成恒暗墨条，像一台真正的核验终端 */
+.login-card > div:first-child {
+  background-color: var(--poster-ink) !important;
+  border-color: var(--poster-ink) !important;
+  color: var(--poster-on);
+  --annotate-ink: var(--primary);
+}
+
+.login-card > div:first-child .text-ink-3 {
+  color: var(--poster-on) !important;
+}
+
+.login-card > div:first-child .tech-label:last-child {
+  background-color: rgb(94 234 212 / 0.14) !important;
+  color: #5eead4 !important;
+}
+
+/* 替换原来歪斜的黄衬板为平直锐利的墨色错位影板 */
+.login-card__sheet {
+  inset: 0 !important;
+  transform: translate(10px, 10px) !important;
+  background: var(--poster-ink) !important;
+  clip-path: none !important;
+}
+
+.login-card__sheet::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 44px;
+  height: 10px;
+  background: var(--primary);
+  content: '';
+}
+
+@media (min-width: 1024px) {
+  /* 桌面登录页改走海报构图，彻底撤掉旧版图纸底图，避免与右下角巨号 00 撞车 */
+  .blueprint {
+    display: none !important;
+  }
+
+  .login-shell {
+    padding-right: 32px !important;
+    padding-left: calc(52vw + 32px) !important;
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 80px 80px;
+  }
+
+  .login-layout {
+    max-width: 440px !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    column-gap: 0 !important;
+    row-gap: 26px !important;
+  }
+
+  .login-colophon {
+    grid-column: 1 !important;
+    margin-top: 0 !important;
+  }
+
+  /* 亮面右下角：描边的闸机编号，出血裁切 */
+  .login-shell::after {
+    position: absolute;
+    right: -0.04em;
+    bottom: -0.14em;
+    color: transparent;
+    font-family: var(--stack-heading);
+    font-size: min(24vw, 46dvh);
+    font-weight: 700;
+    letter-spacing: -0.05em;
+    line-height: 1;
+    -webkit-text-stroke: 1.5px rgb(12 12 13 / 0.1);
+    content: '00' / '';
+    pointer-events: none;
+  }
+}
+
+/* ── 手机登录首屏：顺着斜切边缘投硬影（drop-shadow 跟随 clip-path）── */
+@media (max-width: 1023px) {
+  .login-mobile-cta {
+    filter: drop-shadow(5px 5px 0 var(--poster-ink));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .poster__plate::before {
+    animation: poster-plate-in 720ms var(--motion-ease-feed) both;
+  }
+
+  .poster__giant-a,
+  .poster__giant-b {
+    animation: poster-rise 820ms var(--motion-ease-seat) both;
+  }
+
+  .poster__giant-b {
+    animation-delay: 90ms;
+  }
+}
+
+@keyframes poster-plate-in {
+  from {
+    clip-path: polygon(0 0, 0 0, -44px 100%, 0 100%);
+  }
+}
+
+@keyframes poster-rise {
+  from {
+    opacity: 0;
+    translate: 0 0.18em;
+  }
+}

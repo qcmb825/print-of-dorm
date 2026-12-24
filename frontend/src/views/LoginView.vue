@@ -251,15 +251,7 @@ const flowRows = [
   { code: '03', label: '凭单号取件', detail: '印好后按单号取件' },
 ]
 
-/** 认证告示上的三行范围读数。三行都对应真实存在的东西：运维者是计院学生
- *  （上面身份块的机读版）、服务范围是校内代打印、进页面时会话尚未建立。
- *  **不写"机密/绝密"一类的分级** —— 这个系统没有分类分级制度，
- *  编一个出来是扮演；学那套版式就够了，密级那一栏留空。 */
-const scopeRows = [
-  { key: 'OPERATOR', value: '计院学生（课余运维）' },
-  { key: 'SCOPE', value: '校园代打印 · 校内' },
-  { key: 'SESSION', value: '未建立 · PENDING' },
-]
+
 
 /** 面板底行的同步读数：与页面头部的 SYNC 同一件东西 —— 纸上的表单是静止的，
  *  而这块面板在"接入"这个动作发生之前就该是活的。 */
@@ -516,9 +508,9 @@ onMounted(async () => {
 <template>
   <!-- 图纸底图：整页那么大，框住四边，内容浮在它上面。
        它是 position:absolute 的，所以这一层容器必须是 relative（下面的 relative 不能删）。 -->
-  <BlueprintSheet />
+  <BlueprintSheet class="lg:hidden" />
   <!-- 左缘竖排巨字：纸上的「另一层版」。9% 墨，允许与图纸笔画相交（两层都是装饰）。 -->
-  <span class="login-rail-ghost hidden xl:block" aria-hidden="true">NEKO PRINT</span>
+  <span class="login-rail-ghost hidden" aria-hidden="true">NEKO PRINT</span>
   <!-- min-h-dvh 而不是 min-h-full：min-h-full 是 min-height:100%，而它的父链上
        （.route-stage）高度是 auto，百分比解析不出结果 —— 实测外壳只有 673px 高、
        内容贴在顶上，下面留一大片空。dvh 直接对视口取高度，不依赖父链，
@@ -532,51 +524,69 @@ onMounted(async () => {
          原先是「内容走 8–10px、图纸走 3–5px」，相差 3–7px；现在只剩图纸自己在走，幅度相当。
          xl 的上下内边距给图纸的上下两条边带留位置（它们挂在内容区的上下缘，见 .login-margin--*）；
          余量按「内容撑满一屏」的那一档算，那一档下图框离内容最近。 -->
+    <!-- 桌面海报（≥ lg）：整页左侧一块恒暗的宣传面，表单退到右侧的亮面上。
+         构图只有三件东西在说话：出血的巨号拉丁字、横贯的琥珀板（问候语骑在上面）、底部的事实行。
+         其余（网点、套准角、竖排读数、条码）都是 aria-hidden 的装饰，并且都不压在可读文字上。 -->
+    <aside class="poster hidden lg:flex" aria-label="服务介绍">
+      <span class="poster__halftone" aria-hidden="true" />
+      <span class="poster__reg poster__reg--tl" aria-hidden="true" />
+      <span class="poster__reg poster__reg--br" aria-hidden="true" />
+      <span class="poster__vertical" aria-hidden="true">AUTHORIZATION&nbsp;&nbsp;//&nbsp;&nbsp;TERMINAL 00&nbsp;&nbsp;//&nbsp;&nbsp;HFUT-CS</span>
+
+      <header class="poster__top">
+        <span class="poster__brand">
+          <span class="poster__mark" aria-hidden="true"><Printer :size="20" :stroke-width="2" /></span>
+          <span class="poster__brand-name">
+            <strong>猫娘打印服务</strong>
+            <span>NEKO PRINT SERVICE</span>
+          </span>
+        </span>
+        <span class="poster__meta" aria-hidden="true">
+          <span class="poster__barcode" />
+          <span>REV 2.006<br />CAMPUS / 00</span>
+        </span>
+      </header>
+
+      <div class="poster__giant" aria-hidden="true">
+        <span class="poster__giant-a">NEKO</span>
+        <span class="poster__giant-b">PRINT<i>®</i></span>
+      </div>
+
+      <div class="poster__plate">
+        <span class="poster__plate-tag" aria-hidden="true"><b>00</b>&nbsp;//&nbsp;GATE&nbsp;&nbsp;·&nbsp;&nbsp;校园代打印</span>
+        <h2 class="poster__headline">
+          <template v-if="greetingSolo">{{ greeting[0] }}{{ greeting[1] }}</template>
+          <template v-else>
+            <template v-for="(part, index) in greetingFrontParts" :key="index">
+              {{ part }}<wbr v-if="index < greetingFrontParts.length - 1" />
+            </template><em>{{ greeting[1] }}</em>
+          </template>
+        </h2>
+        <p class="poster__subline">上传文件 → 接单打印 → 凭单号取件</p>
+      </div>
+
+      <ol class="poster__flow">
+        <li v-for="item in flowRows" :key="item.code">
+          <span class="poster__flow-code" aria-hidden="true">{{ item.code }}</span>
+          <strong>{{ item.label }}</strong>
+          <span>{{ item.detail }}</span>
+        </li>
+      </ol>
+
+      <footer class="poster__foot">
+        <p>
+          <strong>合肥工业大学 · 计院学生自行搭建的代打印服务站</strong>
+          <span>课余时间搭建与运维 · 非学校官方服务 · 觉得好用，告诉身边的同学</span>
+        </p>
+        <button type="button" class="poster__share" aria-live="polite" @click="copySiteLink">
+          {{ copiedLink ? '已复制' : '复制链接' }}
+          <ArrowRight :size="15" aria-hidden="true" />
+        </button>
+      </footer>
+    </aside>
     <div class="login-layout relative z-10 grid w-full max-w-[960px] grid-cols-[minmax(0,1fr)] items-center gap-x-10 gap-y-7 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-x-16 lg:gap-y-0">
       <!-- 图纸的上下两条边带：挂在**内容区**的上缘与下缘，不画在铺满整页的那张图里
            （理由见 BlueprintSheet.vue 顶部）。只在图纸显示的断点出现；纯装饰。 -->
-      <svg
-        class="login-margin login-margin--top hidden xl:block"
-        viewBox="0 0 1008 8"
-        fill="none"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <!-- 图廓线：点划线，三处刻度指向内容区的左缘、中点、右缘（两端各探出 24px）。 -->
-        <g stroke="var(--blueprint-ink-fine)" vector-effect="non-scaling-stroke">
-          <path d="M0 .5h1008" stroke-width="0.75" stroke-dasharray="14 5 3 5" />
-          <path d="M24 .5v6M504 .5v6M984 .5v6" stroke-width="0.75" />
-        </g>
-      </svg>
-      <svg
-        class="login-margin login-margin--bottom hidden xl:block"
-        viewBox="0 0 1008 64"
-        fill="none"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <!-- 下边带：地形剖面（地表线 + 基线 + 高程短尺），挂两个钻孔柱状。
-             比例沿用原先画在整页那张图里的那一段，只是改成按内容区的宽度来画。 -->
-        <g stroke="var(--blueprint-ink-fine)" stroke-width="0.75" vector-effect="non-scaling-stroke">
-          <!-- 剖面点划线（图幅中线）：只走左半幅，右半幅让给钻孔上方的地表起伏 -->
-          <path d="M0 1.5h697" stroke-dasharray="12 3 2 3" />
-          <!-- 高程短尺：从基线向上的不等长竖刻 -->
-          <path d="M56 62v-9M168 62v-15M280 62v-8M392 62v-13M504 62v-9M616 62v-17M728 62v-8M840 62v-11M952 62v-9" />
-        </g>
-        <!-- 地表线：折线即剖面，起伏刻意不规则 —— 等距正弦读起来是"画的波浪"，不是地形 -->
-        <path
-          d="M0 34l80-8 99 11 120-22 99 15 100-26 99 20 100-13 99 23 100-11 112 16"
-          stroke="var(--blueprint-ink)"
-          stroke-width="1.5"
-          vector-effect="non-scaling-stroke"
-        />
-        <!-- 钻孔柱状：顶面接在地表线上（地质剖面的画法），内部一道 / 两道分层 -->
-        <g stroke="var(--blueprint-ink)" stroke-width="1" vector-effect="non-scaling-stroke">
-          <path d="M344 22h30v40h-30zM344 38h30" />
-          <path d="M542 10h30v52h-30zM542 22h30M542 36h30" />
-        </g>
-        <path d="M0 62h1008" stroke="var(--blueprint-ink)" stroke-width="2" vector-effect="non-scaling-stroke" />
-      </svg>
       <!-- 桌面左栏保持原来的**核验告示**（实验/临床设备那套语汇）：一枚目镜（同心环 +
            准星 + 六边形）、一行密级铭牌、三条读数列、底部斜切色带与刻度尺。
            与右侧"凭据核验"面板是同一件事的两半：左边说明这是哪里、能拿到什么，
@@ -675,132 +685,13 @@ onMounted(async () => {
              （手机首屏与手机表单用的是同一块，位置与观感跟原来一样）。 -->
       </section>
 
-      <!-- 左栏在桌面上占满两行：第二行是右栏下面的页脚，左栏相对「表单 + 页脚」整体居中。 -->
-      <section class="hidden lg:block lg:row-span-2">
-        <div
-          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b pb-1.5"
-          style="border-color: var(--border)"
-        >
-          <!-- 机读段走 .readout（等宽、大字距、12px），汉字那一段走中文标签：
-               .readout 的字距是按拉丁字母定的，套在汉字上会把字拉散，12px 也低于中文小标签的下限。 -->
-          <span class="flex flex-wrap items-baseline gap-x-2">
-            <span class="readout">NEKO PRINT //</span>
-            <span class="tech-label tech-label--cn text-xs text-ink-3">校园代打印服务站</span>
-          </span>
-          <span class="readout">REV 2.006 / HFUT-CS</span>
-        </div>
 
-        <div class="mt-5">
-          <!-- 眉题：黑块编号 + 方括号机读段（与页头同一语汇）。登录页是全站的 00 号闸机。 -->
-          <span class="title-eyebrow">
-            <span class="title-eyebrow__code">00</span>
-            <span> // [GATE]</span>
-          </span>
-          <!-- 品牌行：随机问候（猫娘语气，以「喵」收尾），每次刷新抽一条。
-               两行，断行是语义的：前段独占一行，猫叫收尾占第二行 ——
-               原先整句交给宽度硬折，折出来的是「讲义错题论 / 文，都印喵」这种把词拆开的断法。
-               前段墨色、猫叫古铜，与页头巨题同一签名。
-
-               字号取 4xl：左栏一行放得下九个字宽，池子里前段最长就是九个字宽。
-               原先的 5xl 一行只放得下六个字，前段必然要折，而折在哪里由宽度说了算。
-
-               第二行除了猫叫还载着那句服务流程。它原先单独占标题下面一行，而琥珀梁是与第一行
-               等宽的：第二行只有一两个字，梁的右半边是空的。现在这一行有内容，梁托得住。 -->
-          <div class="login-title font-heading text-4xl leading-[1.1] font-bold tracking-[-0.04em]">
-            <!-- 标点之后的 <wbr> 是一道保险：哪天有人加了比一栏更长的前段，它折在标点后，
-                 而不是把词拆开（样式里另有一条不许它在字与字之间折）。 -->
-            <p class="login-title__front m-0">
-              <span v-if="greetingSolo" style="color: var(--accent-text)">{{ greeting[0] }}{{ greeting[1] }}</span>
-              <template v-else>
-                <template v-for="(part, index) in greetingFrontParts" :key="index">
-                  {{ part }}<wbr v-if="index < greetingFrontParts.length - 1" />
-                </template>
-              </template>
-            </p>
-            <!-- 第二行：琥珀梁垫底，猫叫与服务流程都骑在梁上（z-10 把字抬到梁上）。
-                 梁挂在**这一行**上，随这一行的宽度走；厚度由样式给（登录页这一道比页头的厚）。 -->
-            <p class="login-title__signoff relative m-0 flex items-end gap-5">
-              <span class="title-beam" aria-hidden="true" />
-              <span v-if="!greetingSolo" class="relative z-10" style="color: var(--accent-text)">{{ greeting[1] }}</span>
-              <span class="login-title__lead relative z-10" :class="greetingSolo && 'login-title__lead--solo'">
-                上传文件 → 接单打印 → 凭单号取件
-              </span>
-            </p>
-          </div>
-        </div>
-
-        <!-- 这个站是谁在跑：学生自建这件事要说在明处 —— 它不是官方服务，
-             也不该让人误以为是官方服务。淡琥珀面 + 古铜框 + 竖标，与站内其它「要你知道一件事」
-             的提示同一语法；最后一行是唯一的「请求」：帮忙宣传。
-             这是桌面上唯一一处说这件事的地方：下面那块页脚里的同一条说明只在左栏不可见时出现。 -->
-        <div
-          class="mt-4 flex max-w-md items-center gap-3 border px-4 py-2.5 sm:mt-5"
-          style="border-color: var(--accent-text); background-color: var(--accent-tint-soft-solid)"
-        >
-          <span class="h-11 w-[2px] shrink-0" style="background: var(--accent)" aria-hidden="true" />
-          <div class="min-w-0 leading-snug">
-            <p class="text-sm font-bold text-ink-1">
-              合肥工业大学 · 计院学生自行搭建的代打印服务站
-            </p>
-            <p class="mt-0.5 text-xs text-ink-3">
-              课余时间搭建与运维 · 非学校官方服务
-            </p>
-            <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold" style="color: var(--accent-text)">
-              <span>觉得好用，欢迎告诉身边的同学 —— 帮忙宣传就是最大的支持</span>
-              <!-- 文案是汉字，字号取 13px 的那一档（text-xs）：12px 是纯拉丁小字的下限，汉字不走那一档。 -->
-              <button
-                type="button"
-                class="tnum border px-1.5 py-0.5 text-xs font-bold transition-colors duration-[var(--motion-dur-fast)]"
-                :style="copiedLink
-                  ? 'color: var(--secondary-foreground); background: var(--secondary); border-color: var(--secondary)'
-                  : 'color: var(--accent-foreground); background: var(--accent); border-color: var(--accent)'"
-                aria-live="polite"
-                @click="copySiteLink"
-              >
-                {{ copiedLink ? '已复制' : '复制链接' }}
-              </button>
-            </p>
-          </div>
-        </div>
-
-        <!-- 三条流程说明用**字段行**排（等宽标签 + 点线引导），而不是三个格子：
-             它是"这份服务的规格表"，不是三块卖点卡片 —— 页面里的信息越像记录，
-             越不像广告。 -->
-        <div class="mt-4 grid max-w-md sm:mt-5 gap-2.5">
-          <span v-for="item in flowRows" :key="item.code" class="field">
-            <span class="field__k">{{ item.code }}</span>
-            <span class="field__lead" />
-            <span class="field__v">{{ item.label }}</span>
-          </span>
-        </div>
-
-        <!-- 核验范围读数：这三行说的是"这道闸门后面是什么"，用的都是真话 ——
-             本页只开放普通用户权限（页面底部也写着同一件事），这里是同一信息的
-             机读版本。**刻意不写"机密/绝密"分级**：这个系统没有分级制度，
-             编一个出来是扮演，不是设计；学它的版式就够了，密级那一栏留空。 -->
-        <div class="mt-4 grid max-w-md sm:mt-5 gap-2.5 border-t pt-3.5" style="border-color: var(--border)">
-          <span v-for="row in scopeRows" :key="row.key" class="field">
-            <span class="field__k">{{ row.key }}</span>
-            <span class="field__lead" />
-            <span class="field__v">{{ row.value }}</span>
-          </span>
-        </div>
-
-        <!-- 收尾：斜切色带 + 刻度尺 + 大号读数。告示底部那一排印刷标记。 -->
-        <div class="mt-4 flex items-end gap-5 sm:mt-6" aria-hidden="true">
-          <span class="decor-band h-10 w-36 shrink-0" />
-          <span class="ticks mb-1 flex-1" />
-        </div>
-        <!-- 只写名字，不写营业时间或取件点：那些是管理员在公告里维护的内容，
-             写死在海报上就等于抄了一份会过期的副本。 -->
-        <p class="readout-lg mt-3">NEKO PRINT SERVICE / HFUT</p>
-      </section>
 
       <div
         class="login-mobile-form w-full"
         :class="mobileIntro ? 'hidden lg:block' : 'block login-mobile-enter'"
       >
-      <div class="login-form-header mb-5 flex items-center justify-between gap-3">
+      <div class="login-form-header mb-5 flex items-center justify-between gap-3 lg:hidden">
         <span class="flex items-center gap-2.5">
           <span
             class="grid size-9 place-items-center border"

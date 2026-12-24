@@ -1,7 +1,7 @@
 <div align="center">
 
-<!-- 头图配色跟着设计令牌走：琥珀 #f5a800 → 古铜 #7c4a00（2026-11 重设计后的身份色） -->
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:f5a800,100:7c4a00&height=190&section=header&text=%E5%B0%8F%E7%8C%AB%E5%A8%98%E6%89%93%E5%8D%B0%E6%9C%8D%E5%8A%A1&fontSize=44&fontColor=ffffff&desc=Neko%20Print%20%C2%B7%20%E6%8F%90%E4%BA%A4%E4%BB%BB%E5%8A%A1%EF%BC%8C%E6%8E%A5%E5%8D%95%E5%A4%84%E7%90%86&descAlign=50&descAlignY=72&fontAlignY=42" width="100%" alt="小猫娘打印服务" />
+<!-- 头图配色跟着设计令牌走：亮黄 #ffd60a → 古铜 #6a4d00（2026-12 海报层重设计后的身份色） -->
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:ffd60a,100:6a4d00&height=190&section=header&text=%E5%B0%8F%E7%8C%AB%E5%A8%98%E6%89%93%E5%8D%B0%E6%9C%8D%E5%8A%A1&fontSize=44&fontColor=ffffff&desc=Neko%20Print%20%C2%B7%20%E6%8F%90%E4%BA%A4%E4%BB%BB%E5%8A%A1%EF%BC%8C%E6%8E%A5%E5%8D%95%E5%A4%84%E7%90%86&descAlign=50&descAlignY=72&fontAlignY=42" width="100%" alt="小猫娘打印服务" />
 
 一个轻量的 **小猫娘打印服务**：提交打印任务、接单处理、完成取件全流程在一个网页里跑完。
 纯 Web 界面，不需要安装客户端。
@@ -80,11 +80,12 @@
 
 界面是响应式的（手机、平板、桌面各一套布局）。**界面锁定亮色**（2026-09-21 的产品决定：
 不跟随系统、也不提供切换入口，暗色令牌已从代码中移除）。
-视觉语言（2026-11 定稿）是一台**日间勘测终端**：暖纸 `#f8f7f4` + 琥珀 `#f5a800`（只给承载深色内容的面）+
-古铜 `#7c4a00`（全部线、字、描边）+ 暖墨 `#1b1917`；中文思源黑体，拉丁标题是窄体 Oswald，
-机读段用 JetBrains Mono；底纹是三层结构（240px 主格线 + 交点十字准星 + 48px 点阵），
-左下角一台照准环度盘，每页还有骑字斜梁与出血的巨号幽灵字。动效只用在真正需要提示变化的地方
-（换场擦除、数字滚动、状态落章），全部时长与曲线走 `--motion-*` 令牌，减少动效下有静态等价。
+视觉语言（2026-12 起）是一张**黑白对峙的宣传海报**：每屏只有一件「巨大」的东西
+（页头的描边巨号编号、登录页出血的巨号拉丁字），导航、侧栏、登录海报与焦点读数卡是恒暗的
+墨面，其余内容在亮面上，黄只出现在「动作」与「此处」；纹理（网点、套准角、条码）只住在
+墨面的空白处，从不压在可读字上。中文思源黑体，拉丁标题是窄体 Oswald，机读段用
+JetBrains Mono；动效只用在真正需要提示变化的地方（换场擦除、数字滚动、状态落章），
+全部时长与曲线走 `--motion-*` 令牌，减少动效下有静态等价。
 
 ---
 

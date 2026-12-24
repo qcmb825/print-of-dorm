@@ -62,36 +62,35 @@ const authorLine = computed(() => {
       <section
         role="status"
         aria-label="站点公告"
-        class="hazard-left shell-column flex items-start gap-3 border p-3 sm:p-4"
+        class="notice-bar shell-column flex items-stretch border"
         :style="{
           backgroundColor: 'var(--paper)',
-          borderColor: 'var(--border)',
+          borderColor: 'var(--border-strong)',
           color: 'var(--paper-ink)',
         }"
       >
-        <span
-          class="mt-0.5 grid size-7 shrink-0 place-items-center"
-          style="background-color: var(--accent-tint-soft); color: var(--paper-accent)"
-          aria-hidden="true"
-        >
+        <span class="notice-bar__tag" aria-hidden="true">
           <Megaphone :size="15" />
+          <span>NOTICE</span>
         </span>
-        <div class="min-w-0 flex-1">
-          <p class="whitespace-pre-wrap break-words" :style="bodyStyle">
+        <div class="min-w-0 flex-1 px-4 py-2.5 sm:py-3">
+          <p class="whitespace-pre-wrap break-words leading-snug" :style="bodyStyle">
             {{ announcement.content }}
           </p>
-          <p class="tech-label mt-1.5 tech-label--cn text-xs" style="color: var(--paper-muted)">{{ authorLine }}</p>
+          <p class="tech-label mt-1 tech-label--cn text-xs" style="color: var(--paper-muted)">{{ authorLine }}</p>
         </div>
-        <NButton
-          quaternary
-          class="tap-area !h-8 !w-8 !p-0"
-          size="small"
-          aria-label="关闭公告"
-          style="color: var(--paper-muted)"
-          @click="store.dismiss()"
-        >
-          <template #icon><X :size="15" /></template>
-        </NButton>
+        <div class="flex shrink-0 items-start p-2">
+          <NButton
+            quaternary
+            class="tap-area !h-8 !w-8 !p-0"
+            size="small"
+            aria-label="关闭公告"
+            style="color: var(--paper-muted)"
+            @click="store.dismiss()"
+          >
+            <template #icon><X :size="15" /></template>
+          </NButton>
+        </div>
       </section>
     </div>
   </Transition>

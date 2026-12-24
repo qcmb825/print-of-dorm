@@ -9,6 +9,7 @@ import '@fontsource-variable/jetbrains-mono'
 // 「拉丁在前、中文在后」的顺序在源码里也一眼可见，与 tokens.css 的字体栈一致）。
 import '@/assets/fonts/index.css'
 import '@/styles/base.css'
+import '@/styles/poster.css'
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
