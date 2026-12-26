@@ -28,7 +28,7 @@ const rolled = useRollText(() => props.value, { wait: whenRevealed })
 /** 数字的颜色：强调格一直是强调色；普通格只在"刚变过"的那一下取强调色。
  *  强调格因此看不到这一跳（它的数字本来就是强调色）—— 不给它另发明一种信号：
  *  同一页里两种变化反馈比"少一种"更容易让人误读。 */
-const valueStyle = computed(() => (props.accent || ticking.value ? { color: 'var(--accent-text)' } : undefined))
+const valueStyle = computed(() => (!props.accent && ticking.value ? { color: 'var(--accent-text)' } : undefined))
 </script>
 
 <template>
@@ -42,7 +42,7 @@ const valueStyle = computed(() => (props.accent || ticking.value ? { color: 'var
         :is="icon"
         v-if="icon"
         :size="18"
-        :style="{ color: accent ? 'var(--accent-text)' : 'var(--text-tertiary)' }"
+        class="stat-card__icon"
         aria-hidden="true"
       />
     </div>

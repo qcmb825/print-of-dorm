@@ -12,32 +12,6 @@
  *   3. 纹理只住在墨面上、只住在空白处（网点、套准角、条码），从不压在可读字上。
  * ═══════════════════════════════════════════════════════════════════════ */
 
-:root {
-  --poster-ink: #0c0c0d;
-  --poster-ink-2: #161618;
-  --poster-on: #f1f1ee;
-  --poster-dim: #a7a7a2;
-  --poster-line: rgb(255 255 255 / 0.18);
-}
-
-/* ── 底：撤掉暖色地形与像元，留大格线 ─────────────────────────────── */
-.decor-layer__contours,
-.decor-layer__compass {
-  display: none !important;
-}
-
-.sheet {
-  background-image: none;
-}
-
-/* 幽灵字：从 12% 的琥珀改成墨色描边 —— 描边的巨字是「被裁掉的字形」，
-   实心的淡色巨字读起来是一块水渍。 */
-.watermark {
-  color: transparent;
-  -webkit-text-stroke: 1.5px rgb(12 12 13 / 0.1);
-  font-size: clamp(150px, 20vw, 380px);
-}
-
 /* ── 公告条（AnnouncementBar）：紧凑的工业通告带 ─────────────────── */
 .notice-bar {
   position: relative;
@@ -404,13 +378,13 @@
 
 /* ── 仪表卡（StatCard）与小读数格（StatCell）────────────────────── */
 .panel-raised {
-  border-top: 3px solid var(--poster-ink) !important;
+  border-top: 3px solid var(--poster-ink);
 }
 
 .stat-card {
   position: relative;
   border: 1px solid var(--border-strong);
-  border-top: 3px solid var(--poster-ink) !important;
+  border-top: 3px solid var(--poster-ink);
   transition:
     transform var(--motion-dur-fast) var(--motion-ease-out),
     box-shadow var(--motion-dur-fast) var(--motion-ease-out),
@@ -424,18 +398,18 @@
 }
 
 .stat-card__value {
-  font-size: clamp(34px, 3vw, 48px) !important;
+  font-size: clamp(34px, 3vw, 48px);
   letter-spacing: -0.02em;
 }
 
 /* 焦点仪表卡：反白墨面 + 顶部黄梁 + 亮黄巨数（一页只给少数几格，压住视觉重心） */
 .stat-card--accent {
-  background-color: var(--poster-ink) !important;
+  background-color: var(--poster-ink);
   background-image: radial-gradient(circle, rgb(255 255 255 / 0.14) 1px, transparent 1.3px);
   background-size: 8px 8px;
   background-position: right top;
-  border-color: var(--poster-ink) !important;
-  border-top: 4px solid var(--primary) !important;
+  border-color: var(--poster-ink);
+  border-top: 4px solid var(--primary);
   color: var(--poster-on);
 }
 
@@ -445,23 +419,27 @@
     rgb(255 214 10 / 0.55) 0 1px,
     transparent 1px 8px
   ) !important;
-  border-right-color: rgb(255 255 255 / 0.12) !important;
+  border-right-color: rgb(255 255 255 / 0.12);
+}
+
+.stat-card__icon {
+  color: var(--text-tertiary);
 }
 
 .stat-card--accent .tech-label {
-  color: var(--poster-on) !important;
+  color: var(--poster-on);
 }
 
 .stat-card--accent .stat-card__value {
-  color: var(--primary) !important;
+  color: var(--primary);
 }
 
 .stat-card--accent .text-ink-3 {
-  color: var(--poster-dim) !important;
+  color: var(--poster-dim);
 }
 
-.stat-card--accent svg {
-  color: var(--primary) !important;
+.stat-card--accent .stat-card__icon {
+  color: var(--primary);
 }
 
 .stat-card--accent:hover {
@@ -470,8 +448,8 @@
 
 /* 小读数格（StatCell） */
 .gauge.panel-raised {
-  border-top: 2px solid var(--poster-ink) !important;
-  border-left: 3px solid var(--poster-ink) !important;
+  border-top: 2px solid var(--poster-ink);
+  border-left: 3px solid var(--poster-ink);
 }
 
 .gauge.panel-raised .value-tick {
@@ -481,7 +459,7 @@
 
 /* ── 工单行（.wo）：印刷派工单质感 ──────────────────────────────── */
 .wo {
-  border-color: var(--border-strong) !important;
+  border-color: var(--border-strong);
   transition:
     background-color var(--motion-dur-fast) ease,
     box-shadow var(--motion-dur-fast) var(--motion-ease-out);
