@@ -836,7 +836,7 @@
 
 /* ── 登录卡升级：硬墨框 + 墨色顶栏 + 几何错位墨板 ──────────────── */
 .login-card {
-  border: 2px solid var(--poster-ink) !important;
+  border: 1.5px solid var(--poster-ink) !important;
 }
 
 /* 卡顶部铭牌栏做成恒暗墨条，像一台真正的核验终端 */
@@ -852,7 +852,7 @@
 }
 
 .login-card > div:first-child .login-status-pill[data-online='on'] {
-  background-color: rgb(255 214 10 / 0.16) !important;
+  background-color: rgb(235 181 48 / 0.16) !important;
   color: var(--primary) !important;
 }
 
@@ -1000,7 +1000,7 @@
   }
 
   .login-mobile-cta {
-    filter: drop-shadow(5px 5px 0 var(--poster-ink));
+    filter: drop-shadow(0 10px 24px rgb(22 24 29 / 0.16));
   }
 
   .login-mobile-flow__code {
@@ -1035,16 +1035,16 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .poster__plate::before {
-    animation: poster-plate-in 540ms var(--motion-ease-out) both;
+    animation: poster-plate-in 920ms var(--motion-ease-seat) 160ms both;
   }
 
   .poster__giant-a,
   .poster__giant-b {
-    animation: poster-rise 600ms var(--motion-ease-seat) both;
+    animation: poster-rise 980ms var(--motion-ease-seat) both;
   }
 
   .poster__giant-b {
-    animation-delay: 75ms;
+    animation-delay: 140ms;
   }
 }
 
@@ -1057,30 +1057,34 @@
 @keyframes poster-rise {
   from {
     opacity: 0;
-    translate: 0 0.18em;
+    translate: 0 0.12em;
   }
 }
 
-/* ── 弹窗与下拉菜单：不透明海报色块终端框 ────────────────────────── */
+/* ── 弹窗与下拉菜单：克制建筑感浮层（细墨框 + 柔和层次投影） ───────── */
 .n-modal.n-card,
 .n-modal.n-dialog {
   background-color: var(--card) !important;
-  border: 2px solid var(--poster-ink) !important;
-  box-shadow: 6px 6px 0 var(--poster-ink) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow:
+    0 24px 56px -16px rgb(22 24 29 / 0.18),
+    0 6px 18px -6px rgb(22 24 29 / 0.08) !important;
 }
 
 .n-dropdown-menu {
-  border: 1.5px solid var(--poster-ink) !important;
-  box-shadow: 4px 4px 0 var(--poster-ink) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow:
+    0 16px 36px -10px rgb(22 24 29 / 0.14),
+    0 4px 12px -4px rgb(22 24 29 / 0.06) !important;
 }
 
-/* ── 导航与卡片微交互：利落机械按压反馈 ──────────────────────────── */
+/* ── 导航与卡片微交互：从容平滑反馈 ──────────────────────────────── */
 [data-shell='student'] > header .nav-link,
 [data-shell='staff'] > aside .nav-link {
   transition:
-    background-color var(--motion-dur-fast) var(--motion-ease-out),
-    color var(--motion-dur-fast) var(--motion-ease-out),
-    transform var(--motion-dur-press) var(--motion-ease-out);
+    background-color var(--motion-dur-base) var(--motion-ease-out),
+    color var(--motion-dur-base) var(--motion-ease-out),
+    transform var(--motion-dur-fast) var(--motion-ease-out);
 }
 
 @media (hover: hover) {
@@ -1090,19 +1094,20 @@
   }
 }
 
-/* ══ 全站鹰角色块终端动效体系（All-Elements Hypergryph Motion）═══════════
+/* ══ 全站从容优雅终端动效体系（Poised Hypergryph Motion）════════════════
  * 覆盖顶栏/侧栏/底栏/页脚、PageHeader、登录海报、数据卡/工单/榜单/抽奖/空态、
- * 以及全站按钮/表单/上传区/标签/表格/分页/弹窗/抽屉/下拉/Toast，
- * 全部走利落强减速曲线并受 prefers-reduced-motion 约束。 */
+ * 以及全站按钮/表单/上传区/标签/表格/分页/弹窗/抽屉/下拉/Toast。
+ * 采用长尾丝滑减速曲线（Quint/Expo-out）与从容呼吸感时序，严格遵循 prefers-reduced-motion。 */
 
-/* 弹窗/抽屉/Toast 基础终端硬边投影（与运动无关的色块骨相） */
 .n-message {
-  border: 1.5px solid var(--poster-ink) !important;
-  box-shadow: 4px 4px 0 var(--poster-ink) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow:
+    0 14px 32px -10px rgb(22 24 29 / 0.16),
+    0 3px 10px -3px rgb(22 24 29 / 0.06) !important;
 }
 
 .n-drawer {
-  border-color: var(--poster-ink) !important;
+  border-color: var(--border-strong) !important;
 }
 
 .n-drawer::before {
@@ -1111,7 +1116,7 @@
   right: 0;
   left: 0;
   z-index: 2;
-  height: 3px;
+  height: 2px;
   background: linear-gradient(90deg, var(--poster-ink) 0 18%, var(--primary) 18% 82%, var(--poster-ink) 82% 100%);
   content: '';
   pointer-events: none;
@@ -1121,58 +1126,58 @@
   /* ── 1. Shell & Chrome（品牌、导航、公告条、页脚） ─────────────── */
   [data-shell='student'] > header a[href='/'],
   [data-shell='staff'] > aside a[href='/'] {
-    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
-  }
-
-  [data-shell='student'] > header a[href='/']:hover .grid,
-  [data-shell='staff'] > aside a[href='/']:hover .grid {
-    transform: translate(-1px, -1px) scale(1.04);
-    box-shadow: 2px 2px 0 var(--primary);
+    transition: opacity var(--motion-dur-base) var(--motion-ease-out);
   }
 
   [data-shell='student'] > header a[href='/'] .grid,
   [data-shell='staff'] > aside a[href='/'] .grid {
     transition:
-      transform var(--motion-dur-fast) var(--motion-ease-out),
-      box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+      transform var(--motion-dur-base) var(--motion-ease-out),
+      box-shadow var(--motion-dur-base) var(--motion-ease-out);
+  }
+
+  [data-shell='student'] > header a[href='/']:hover .grid,
+  [data-shell='staff'] > aside a[href='/']:hover .grid {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px -4px rgb(235 181 48 / 0.35);
   }
 
   [data-shell='student'] > header .nav-link svg,
   [data-shell='staff'] > aside .nav-link svg,
   [data-shell='student'] > nav.fixed .nav-link svg {
-    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+    transition: transform var(--motion-dur-base) var(--motion-ease-out);
   }
 
   [data-shell='student'] > header .nav-link:hover svg,
   [data-shell='staff'] > aside .nav-link:hover svg {
-    transform: translateY(-1px) scale(1.08);
+    transform: translateY(-1px);
   }
 
   [data-shell='student'] > header .nav-link--active,
   [data-shell='staff'] > aside .nav-link--active {
-    animation: hg-block-wipe 280ms var(--motion-ease-out) both;
+    animation: hg-block-wipe 620ms var(--motion-ease-seat) both;
   }
 
   [data-shell='student'] > nav.fixed .nav-link {
     transition:
-      color var(--motion-dur-fast) var(--motion-ease-out),
-      transform var(--motion-dur-press) var(--motion-ease-out);
+      color var(--motion-dur-base) var(--motion-ease-out),
+      transform var(--motion-dur-fast) var(--motion-ease-out);
   }
 
   [data-shell='student'] > nav.fixed .nav-link:active {
-    transform: scale(0.94);
+    transform: scale(0.96);
   }
 
   [data-shell='student'] > nav.fixed .nav-link--active svg {
-    transform: translateY(-2px) scale(1.08);
+    transform: translateY(-1.5px);
   }
 
   .notice-bar {
-    animation: hg-wipe-right 340ms var(--motion-ease-out) both;
+    animation: hg-wipe-right 720ms var(--motion-ease-seat) both;
   }
 
   .notice-bar .tap-area {
-    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+    transition: transform var(--motion-dur-base) var(--motion-ease-out);
   }
 
   .notice-bar .tap-area:hover {
@@ -1180,70 +1185,70 @@
   }
 
   .ink-plate .hazard {
-    animation: veil-hazard-march 4.5s linear infinite;
+    animation: veil-hazard-march 22s linear infinite;
   }
 
-  /* ── 2. PageHeader（.ph）终端装配序列 ─────────────────────────── */
+  /* ── 2. PageHeader（.ph）从容优雅装配序列 ─────────────────────── */
   .ph__code {
-    animation: hg-wipe-right 280ms var(--motion-ease-out) both;
+    animation: hg-wipe-right 680ms var(--motion-ease-seat) 40ms both;
   }
 
   .ph__en {
-    animation: hg-slide-right 320ms var(--motion-ease-out) 45ms both;
+    animation: hg-slide-right 720ms var(--motion-ease-out) 120ms both;
   }
 
   .ph__meta-rule {
     transform-origin: left center;
-    animation: hg-scale-x 440ms var(--motion-ease-out) 70ms both;
+    animation: hg-scale-x 900ms var(--motion-ease-seat) 180ms both;
   }
 
   .ph__index {
-    animation: hg-rise-in 420ms var(--motion-ease-seat) 55ms both;
+    animation: hg-rise-in 820ms var(--motion-ease-seat) 160ms both;
   }
 
   .ph__index::after {
-    animation: hg-block-wipe 380ms var(--motion-ease-out) 130ms both;
+    animation: hg-block-wipe 780ms var(--motion-ease-seat) 320ms both;
   }
 
   .ph__title {
-    animation: hg-rise-in 380ms var(--motion-ease-seat) 85ms both;
+    animation: hg-rise-in 800ms var(--motion-ease-seat) 220ms both;
   }
 
   .ph__sub {
-    animation: hg-rise-in 360ms var(--motion-ease-out) 135ms both;
+    animation: hg-rise-in 760ms var(--motion-ease-out) 320ms both;
   }
 
   .ph__rule {
     transform-origin: left center;
-    animation: hg-scale-x 480ms var(--motion-ease-out) 110ms both;
+    animation: hg-scale-x 1040ms var(--motion-ease-seat) 280ms both;
   }
 
-  /* ── 3. 登录页海报与认证卡片全元素编排 ─────────────────────────── */
+  /* ── 3. 登录页海报与认证卡片优雅编排 ───────────────────────────── */
   .poster__top {
-    animation: hg-slide-right 360ms var(--motion-ease-out) 60ms both;
+    animation: hg-slide-right 780ms var(--motion-ease-out) 100ms both;
   }
 
   .poster__vertical {
-    animation: hg-rise-in 420ms var(--motion-ease-out) 140ms both;
+    animation: hg-rise-in 860ms var(--motion-ease-out) 220ms both;
   }
 
   .poster__plate-tag,
   .poster__headline,
   .poster__subline {
-    animation: hg-slide-right 380ms var(--motion-ease-out) 160ms both;
+    animation: hg-slide-right 820ms var(--motion-ease-seat) 260ms both;
   }
 
   .poster__flow > * {
-    animation: hg-rise-in 380ms var(--motion-ease-seat) both;
-    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+    animation: hg-rise-in 760ms var(--motion-ease-seat) both;
+    transition: transform var(--motion-dur-base) var(--motion-ease-out);
   }
 
-  .poster__flow > *:nth-child(1) { animation-delay: 210ms; }
-  .poster__flow > *:nth-child(2) { animation-delay: 270ms; }
-  .poster__flow > *:nth-child(3) { animation-delay: 330ms; }
+  .poster__flow > *:nth-child(1) { animation-delay: 380ms; }
+  .poster__flow > *:nth-child(2) { animation-delay: 490ms; }
+  .poster__flow > *:nth-child(3) { animation-delay: 600ms; }
 
   .poster__foot {
-    animation: hg-rise-in 380ms var(--motion-ease-out) 340ms both;
+    animation: hg-rise-in 780ms var(--motion-ease-out) 660ms both;
   }
 
   @media (hover: hover) {
@@ -1254,154 +1259,147 @@
 
   .poster__share {
     transition:
-      background-color var(--motion-dur-fast) var(--motion-ease-out),
-      transform var(--motion-dur-fast) var(--motion-ease-out),
-      box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+      background-color var(--motion-dur-base) var(--motion-ease-out),
+      transform var(--motion-dur-base) var(--motion-ease-out),
+      box-shadow var(--motion-dur-base) var(--motion-ease-out);
   }
 
   .poster__share:hover {
-    transform: translate(-2px, -2px);
-    box-shadow: 3px 3px 0 rgb(255 255 255 / 0.28);
+    transform: translateY(-1.5px);
+    box-shadow: 0 8px 20px -6px rgb(244 243 239 / 0.25);
   }
 
   .poster__share:active {
-    transform: translate(0, 0);
+    transform: translateY(0);
     box-shadow: none;
   }
 
   .login-card,
   .login-sheet,
   .sheet {
-    animation: hg-rise-in 420ms var(--motion-ease-seat) 110ms both;
+    animation: hg-rise-in 860ms var(--motion-ease-seat) 160ms both;
   }
 
   .login-mobile-masthead {
-    animation: hg-block-wipe 420ms var(--motion-ease-out) both;
+    animation: hg-block-wipe 780ms var(--motion-ease-seat) both;
   }
 
   .login-mobile-flow > * {
-    animation: hg-rise-in 340ms var(--motion-ease-seat) both;
+    animation: hg-rise-in 720ms var(--motion-ease-seat) both;
   }
 
-  .login-mobile-flow > *:nth-child(1) { animation-delay: 90ms; }
-  .login-mobile-flow > *:nth-child(2) { animation-delay: 145ms; }
-  .login-mobile-flow > *:nth-child(3) { animation-delay: 200ms; }
+  .login-mobile-flow > *:nth-child(1) { animation-delay: 180ms; }
+  .login-mobile-flow > *:nth-child(2) { animation-delay: 290ms; }
+  .login-mobile-flow > *:nth-child(3) { animation-delay: 400ms; }
 
   /* ── 4. 数据卡 / 工单 / 榜单 / 抽奖 / 空态 ─────────────────────── */
   .stat-card,
-  .gauge {
+  .gauge,
+  .wo,
+  .ticket-item {
     transition:
-      transform var(--motion-dur-fast) var(--motion-ease-out),
-      box-shadow var(--motion-dur-fast) var(--motion-ease-out),
-      border-color var(--motion-dur-fast) var(--motion-ease-out);
+      transform var(--motion-dur-base) var(--motion-ease-out),
+      box-shadow var(--motion-dur-base) var(--motion-ease-out),
+      border-color var(--motion-dur-base) var(--motion-ease-out),
+      background-color var(--motion-dur-base) var(--motion-ease-out);
   }
 
   .stat-card__icon {
-    transition: transform var(--motion-dur-fast) var(--motion-ease-clamp);
+    transition: transform var(--motion-dur-base) var(--motion-ease-out);
   }
 
   @media (hover: hover) {
     .stat-card:hover,
-    .gauge:hover {
-      transform: translate(-2px, -2px);
-      box-shadow: 4px 4px 0 var(--poster-ink);
+    .gauge:hover,
+    .wo:hover,
+    .ticket-item:hover {
+      transform: translateY(-2px);
+      border-color: var(--poster-ink);
+      box-shadow:
+        0 12px 28px -10px rgb(22 24 29 / 0.10),
+        0 2px 8px -2px rgb(22 24 29 / 0.05);
     }
 
     .stat-card:hover .stat-card__icon {
-      transform: scale(1.08) rotate(-4deg);
+      transform: translateY(-1px) scale(1.04);
     }
   }
 
   .stat-card:active,
-  .gauge:active {
-    transform: translate(0, 0);
-    box-shadow: 1px 1px 0 var(--poster-ink);
+  .gauge:active,
+  .wo:active,
+  .ticket-item:active {
+    transform: translateY(0);
+    box-shadow: none;
   }
 
-  .wo,
-  .panel-raised,
-  .ticket-item,
+  /* 榜单行与刻度进度条 */
   .board-row {
     transition:
-      transform var(--motion-dur-fast) var(--motion-ease-out),
-      box-shadow var(--motion-dur-fast) var(--motion-ease-out),
-      border-color var(--motion-dur-fast) var(--motion-ease-out),
-      background-color var(--motion-dur-fast) var(--motion-ease-out);
+      transform var(--motion-dur-base) var(--motion-ease-out),
+      background-color var(--motion-dur-base) var(--motion-ease-out);
   }
 
   @media (hover: hover) {
-    .wo:hover,
-    .ticket-item:hover {
-      transform: translate(-2px, -2px);
-      box-shadow: 4px 4px 0 var(--poster-ink);
-    }
-
     .board-row:hover {
       transform: translateX(3px);
     }
   }
 
-  .wo:active,
-  .ticket-item:active {
-    transform: translate(0, 0);
-    box-shadow: 1px 1px 0 var(--poster-ink);
-  }
-
-  /* 榜单标尺条：进场扫满 + 实时变更平滑伸缩 */
   .ruler__fill {
     transform-origin: left center;
-    animation: hg-scale-x 540ms var(--motion-ease-out) 120ms both;
-    transition: width 420ms var(--motion-ease-out);
+    animation: hg-scale-x 960ms var(--motion-ease-seat) 220ms both;
+    transition: width 720ms var(--motion-ease-seat);
   }
 
   /* 抽奖徽章与状态胶囊 */
   .lottery-prize-emblem {
     transition:
-      transform var(--motion-dur-fast) var(--motion-ease-out),
-      box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+      transform var(--motion-dur-base) var(--motion-ease-out),
+      box-shadow var(--motion-dur-base) var(--motion-ease-out);
   }
 
   .lottery-prize-emblem svg {
-    transition: transform var(--motion-dur-base) var(--motion-ease-clamp);
+    transition: transform var(--motion-dur-base) var(--motion-ease-out);
   }
 
   @media (hover: hover) {
     .lottery-prize-emblem:hover {
-      transform: translate(-2px, -2px);
-      box-shadow: 4px 4px 0 var(--primary);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 24px -8px rgb(235 181 48 / 0.32);
     }
 
     .lottery-prize-emblem:hover svg {
-      transform: translateY(-3px) scale(1.1);
+      transform: translateY(-2px) scale(1.05);
     }
   }
 
   .lottery-joined-pill {
-    animation: stamp-in 260ms var(--motion-ease-back) both;
+    animation: hg-rise-in 640ms var(--motion-ease-seat) 200ms both;
   }
 
   /* 空态进场 */
   .empty-state {
-    animation: hg-rise-in 340ms var(--motion-ease-out) both;
+    animation: hg-rise-in 720ms var(--motion-ease-seat) both;
   }
 
   .empty-state .ticks {
     transform-origin: center;
-    animation: hg-scale-x 420ms var(--motion-ease-out) 120ms both;
+    animation: hg-scale-x 860ms var(--motion-ease-seat) 240ms both;
   }
 
   /* ── 5. 全站 Naive UI 交互控件与弹层 ────────────────────────────── */
   .n-button {
     transition:
-      transform var(--motion-dur-press) var(--motion-ease-out),
-      box-shadow var(--motion-dur-fast) var(--motion-ease-out),
-      background-color var(--motion-dur-fast) var(--motion-ease-out),
-      border-color var(--motion-dur-fast) var(--motion-ease-out),
-      color var(--motion-dur-fast) var(--motion-ease-out) !important;
+      transform var(--motion-dur-fast) var(--motion-ease-out),
+      box-shadow var(--motion-dur-base) var(--motion-ease-out),
+      background-color var(--motion-dur-base) var(--motion-ease-out),
+      border-color var(--motion-dur-base) var(--motion-ease-out),
+      color var(--motion-dur-base) var(--motion-ease-out) !important;
   }
 
   .n-button svg {
-    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+    transition: transform var(--motion-dur-base) var(--motion-ease-out);
   }
 
   @media (hover: hover) {
@@ -1410,94 +1408,100 @@
     }
 
     .n-button--primary-type:not(.n-button--disabled):hover {
-      transform: translate(-2px, -2px);
-      box-shadow: 3px 3px 0 var(--poster-ink);
+      transform: translateY(-1.5px);
+      box-shadow:
+        0 10px 22px -8px rgb(235 181 48 / 0.45),
+        0 2px 6px -2px rgb(22 24 29 / 0.12);
     }
 
     .n-button:not(.n-button--disabled):hover svg {
-      transform: translateX(1px) scale(1.06);
+      transform: translateX(1.5px);
     }
   }
 
   .n-button:not(.n-button--disabled):active {
-    transform: translate(1px, 1px) !important;
+    transform: translateY(0) !important;
     box-shadow: none !important;
   }
 
   /* 模式单选按钮组 */
   .n-radio-button {
     transition:
-      background-color var(--motion-dur-fast) var(--motion-ease-out),
-      color var(--motion-dur-fast) var(--motion-ease-out),
-      border-color var(--motion-dur-fast) var(--motion-ease-out),
-      transform var(--motion-dur-press) var(--motion-ease-out) !important;
+      background-color var(--motion-dur-base) var(--motion-ease-out),
+      color var(--motion-dur-base) var(--motion-ease-out),
+      border-color var(--motion-dur-base) var(--motion-ease-out),
+      transform var(--motion-dur-fast) var(--motion-ease-out) !important;
   }
 
   .n-radio-button:active {
-    transform: scale(0.97);
+    transform: scale(0.985);
   }
 
-  /* 上传拖拽区：悬停图标起飞 + 边框压实 */
+  /* 上传拖拽区：克制上浮与柔和光影 */
   .n-upload-dragger {
     transition:
-      border-color var(--motion-dur-fast) var(--motion-ease-out),
-      background-color var(--motion-dur-fast) var(--motion-ease-out),
-      box-shadow var(--motion-dur-fast) var(--motion-ease-out),
-      transform var(--motion-dur-fast) var(--motion-ease-out) !important;
+      border-color var(--motion-dur-base) var(--motion-ease-out),
+      background-color var(--motion-dur-base) var(--motion-ease-out),
+      box-shadow var(--motion-dur-base) var(--motion-ease-out),
+      transform var(--motion-dur-base) var(--motion-ease-out) !important;
   }
 
   .n-upload-dragger .grid,
   .n-upload-dragger svg {
     transition:
-      transform var(--motion-dur-base) var(--motion-ease-clamp),
-      box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+      transform var(--motion-dur-base) var(--motion-ease-out),
+      box-shadow var(--motion-dur-base) var(--motion-ease-out);
   }
 
   @media (hover: hover) {
     .n-upload-dragger:hover {
       border-style: solid !important;
       border-color: var(--poster-ink) !important;
-      box-shadow: 5px 5px 0 var(--poster-ink);
-      transform: translate(-2px, -2px);
+      box-shadow:
+        0 14px 32px -12px rgb(22 24 29 / 0.12),
+        0 4px 10px -4px rgb(22 24 29 / 0.06);
+      transform: translateY(-2px);
     }
 
     .n-upload-dragger:hover .grid {
-      transform: translateY(-4px) scale(1.06);
-      box-shadow: 3px 3px 0 var(--poster-ink);
+      transform: translateY(-3px) scale(1.04);
+      box-shadow: 0 8px 18px -6px rgb(235 181 48 / 0.42);
     }
   }
 
   /* 输入框 / 选择器悬停反馈 */
   .n-input,
   .n-base-selection {
-    transition: border-color var(--motion-dur-fast) var(--motion-ease-out) !important;
+    transition:
+      border-color var(--motion-dur-base) var(--motion-ease-out),
+      box-shadow var(--motion-dur-base) var(--motion-ease-out) !important;
   }
 
-  /* 复选框 / 开关弹性咬合 */
+  /* 复选框 / 开关丝滑过渡 */
   .n-checkbox-box,
   .n-switch__button {
     transition:
-      transform var(--motion-dur-base) var(--motion-ease-clamp),
-      background-color var(--motion-dur-fast) var(--motion-ease-out),
-      border-color var(--motion-dur-fast) var(--motion-ease-out) !important;
+      transform var(--motion-dur-base) var(--motion-ease-out),
+      background-color var(--motion-dur-base) var(--motion-ease-out),
+      border-color var(--motion-dur-base) var(--motion-ease-out) !important;
   }
 
   /* 页签面板切入 */
   .n-tab-pane {
-    animation: hg-rise-in 220ms var(--motion-ease-out) both;
+    animation: hg-rise-in 520ms var(--motion-ease-seat) both;
   }
 
-  /* 下拉菜单 / 弹出层进场与悬停滑移 */
+  /* 下拉菜单 / 弹出层优雅落入 */
   .n-dropdown-menu,
   .n-popover,
   .n-popover-shared {
-    animation: hg-pop-in 170ms var(--motion-ease-out) both;
+    animation: hg-pop-in 360ms var(--motion-ease-seat) both;
   }
 
   .n-dropdown-option-body {
     transition:
-      background-color var(--motion-dur-fast) var(--motion-ease-out),
-      transform var(--motion-dur-fast) var(--motion-ease-out) !important;
+      background-color var(--motion-dur-base) var(--motion-ease-out),
+      transform var(--motion-dur-base) var(--motion-ease-out) !important;
   }
 
   @media (hover: hover) {
@@ -1506,35 +1510,35 @@
     }
   }
 
-  /* Toast 顶部落入 */
+  /* Toast 顶部优雅滑入 */
   .n-message {
-    animation: hg-toast-in 220ms var(--motion-ease-out) both;
+    animation: hg-toast-in 480ms var(--motion-ease-seat) both;
   }
 
   /* 表格行、分页、标签、提示条 */
   .n-data-table-tr {
-    transition: background-color var(--motion-dur-fast) var(--motion-ease-out) !important;
+    transition: background-color var(--motion-dur-base) var(--motion-ease-out) !important;
   }
 
   .n-pagination-item,
   .n-tag,
   .status-tag {
     transition:
-      transform var(--motion-dur-press) var(--motion-ease-out),
-      background-color var(--motion-dur-fast) var(--motion-ease-out),
-      border-color var(--motion-dur-fast) var(--motion-ease-out),
-      color var(--motion-dur-fast) var(--motion-ease-out) !important;
+      transform var(--motion-dur-fast) var(--motion-ease-out),
+      background-color var(--motion-dur-base) var(--motion-ease-out),
+      border-color var(--motion-dur-base) var(--motion-ease-out),
+      color var(--motion-dur-base) var(--motion-ease-out) !important;
   }
 
   .n-pagination-item:active {
-    transform: scale(0.94);
+    transform: scale(0.97);
   }
 
   .n-alert {
-    animation: hg-wipe-right 280ms var(--motion-ease-out) both;
+    animation: hg-wipe-right 640ms var(--motion-ease-seat) both;
   }
 
-  /* ── 6. 公共终端关键帧 ────────────────────────────────────────── */
+  /* ── 6. 公共终端关键帧（克制位移 + 长尾优雅落定） ─────────────── */
   @keyframes hg-block-wipe {
     from {
       opacity: 0;
@@ -1559,7 +1563,7 @@
   @keyframes hg-slide-right {
     from {
       opacity: 0;
-      transform: translate3d(-12px, 0, 0);
+      transform: translate3d(-10px, 0, 0);
     }
     to {
       opacity: 1;
@@ -1570,7 +1574,7 @@
   @keyframes hg-rise-in {
     from {
       opacity: 0;
-      transform: translate3d(0, 12px, 0);
+      transform: translate3d(0, 10px, 0);
     }
     to {
       opacity: 1;
@@ -1590,7 +1594,7 @@
   @keyframes hg-pop-in {
     from {
       opacity: 0;
-      transform: translate3d(0, 6px, 0) scale(0.97);
+      transform: translate3d(0, 6px, 0) scale(0.985);
     }
     to {
       opacity: 1;
@@ -1601,7 +1605,7 @@
   @keyframes hg-toast-in {
     from {
       opacity: 0;
-      transform: translate3d(0, -14px, 0);
+      transform: translate3d(0, -10px, 0);
     }
     to {
       opacity: 1;

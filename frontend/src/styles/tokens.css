@@ -33,15 +33,15 @@
    * （#f9f9f9），黑字与纸面的对峙是鹰角式「大气」的一半。暖意靠琥珀与古铜保留，
    * 不靠底色泛黄。所有以暖纸为底的对比度实测值因此只升不降（下方注释保留原实测值，
    * 阈值判定以 audit:contrast 重跑为准）。 */
-  --background: #efefec;
+  --background: #f4f3ef;
 
   /* ── 海报恒暗墨面令牌（顶栏 / 侧栏 / 登录海报 / 焦点读数卡）── */
-  --poster-ink: #0c0c0d;
-  --poster-ink-2: #161618;
-  --poster-on: #f1f1ee;
-  --poster-dim: #a7a7a2;
-  --poster-line: rgb(255 255 255 / 0.18);
-  --foreground: #1b1917;
+  --poster-ink: #16181d;
+  --poster-ink-2: #20232b;
+  --poster-on: #f4f3ef;
+  --poster-dim: #9a9ea8;
+  --poster-line: rgb(244 243 239 / 0.14);
+  --foreground: #1c1d21;
   /* 内容面：**不透明**（2026-12 起，原先是 80% 的白）。
    * 右下角那枚固定定位的幽灵字会从半透明的卡片、指标格、表单面板底下透上来，
    * 压在要读准的数字上。幽灵字这个装置保留，但它只该从**空白处**透出来 ——
@@ -49,19 +49,19 @@
    * 另一半在构图：不透明的面必须有看得见的边界（线或色差），否则幽灵字会在
    * 一条看不见的边上被齐齐切断，读成渲染坏了。 */
   --card: #ffffff;
-  --card-foreground: #1b1917;
+  --card-foreground: #1c1d21;
   /* 主色指向原始层的 --endfield-amber（见下面的「原始层」一节）。
    * 改强调色只需要动 --endfield-amber 一处。 */
   --primary: var(--endfield-amber);
-  --primary-foreground: #1b1917;
+  --primary-foreground: #16181d;
   --secondary: var(--survey-teal);
   --secondary-foreground: #ffffff;
   --muted: var(--sunken-sand);
-  --muted-foreground: #5f5f5a;
+  --muted-foreground: #5e6169;
   /* 通用强调色。全站零消费（只映射到 Tailwind 的 --color-accent），
    * 留着一处是为了让「强调色」这个概念有名字，值跟着 --primary 走。 */
   --accent: var(--primary);
-  --accent-foreground: #1b1917;
+  --accent-foreground: #16181d;
   /* 强调色**当文字、图标、描边、细线、色条、图表序列用**时的深度。
    * （注意它不是「铺在 accent 底上的前景色」，那是 --accent-foreground。）
    *
@@ -75,7 +75,7 @@
    * .panel 卡面（不透明的白 --card）7.40:1、
    * accent-tint-soft(13% 琥珀叠页底) 上 6.15:1、--status-ready-bg(#fdf3d7) 上 6.69:1。
    * 小字（≥4.5）与大号字（≥3）都过 AA。 */
-  --accent-text: #6a4d00;
+  --accent-text: #7a5200;
   /* ── 墨线阶梯 ──────────────────────────────────────────────
    * 三档线全部从暖墨派生，不再用沙色（2026-12「把线和灰加硬」）：
    * 沙色发丝线压在纸底上只有约 1.35:1，面板、表格、指标格、侧栏边缘几乎看不见，
@@ -94,26 +94,26 @@
   --border-strong: var(--line-ink);
   --border-subtle: var(--line-faint);
   --input: var(--border-strong);
-  --input-foreground: #1b1917;
+  --input-foreground: #1c1d21;
 
   /* 墨色阶梯（暖墨 #1b1917 的透明度序列，合成后实测：
    * 80% → 8.62:1，66% → 5.41:1，45% → 2.84:1 仅装饰，32% → 禁用态）。 */
-  --text-primary: #1b1917;
-  --text-secondary: #1b1917cc;
-  --text-tertiary: #1b1917a8;
-  --text-quaternary: #1b191773;
-  --text-disabled: #1b191752;
+  --text-primary: #1c1d21;
+  --text-secondary: #1c1d21cc;
+  --text-tertiary: #1c1d21a8;
+  --text-quaternary: #1c1d2173;
+  --text-disabled: #1c1d2152;
 
   /* ── 原始层 ────────────────────────────────────────────────
    * 这六个是「色调来源」，只在这里定值，上面那些语义令牌指向它们。
    * 强调色要换色，改 --endfield-amber 一处即可。
    * 旧名（--industrial-yellow 等）作为别名保留，映射层仍在引用。 */
-  --endfield-amber: #ffd60a;
-  --survey-teal: #0f766e;
-  --warm-paper: #efefec;
-  --warm-ink: #1b1917;
-  --sunken-sand: #e4e4e0;
-  --hairline-sand: #d2d2cd;
+  --endfield-amber: #ebb530;
+  --survey-teal: #1b6b66;
+  --warm-paper: #f4f3ef;
+  --warm-ink: #1c1d21;
+  --sunken-sand: #eae8e1;
+  --hairline-sand: #d7d4cb;
   --industrial-yellow: var(--endfield-amber);
   --tech-cyan: var(--survey-teal);
   --deep-void: var(--sunken-sand);
@@ -122,9 +122,9 @@
   /* 墨线阶梯的三个原值（上面 --border* 三支指向这里）。
      --hairline-sand 从此不再是「描边色」：它只留给确实要沙色的地方（纸边、色标），
      语义层的描边一律走这一组。 */
-  --line-ink: #1b1917;
-  --line-hard: #1b191794;
-  --line-faint: #1b191733;
+  --line-ink: #1c1d21;
+  --line-hard: #1c1d218a;
+  --line-faint: #1c1d2129;
 
   /* 订单状态：待计费 / 待打印 / 打印中 / 可取件 / 已取件
    * 暖底版全套实测（文字压页面底 #f6f3ec）：
@@ -136,7 +136,7 @@
   /* 「可取件」的黄与管理员角色徽章的黄，都跟着强调色走：
    * 调色板里只允许存在一个「黄」（琥珀面）与一个「古铜」（线/字）。 */
   --status-ready: var(--accent-text);
-  --status-ready-bg: #fff5c8;
+  --status-ready-bg: #fcf2d4;
   /* 已取件的绿比 --ok 深一档：它还要压自己的浅绿底（#166534 压 #e2f4e4 实测 6.21:1，
    * 而 #15803d 只有 4.37:1）。--ok 只压页面底（4.53:1），不需要跟着动。 */
   --status-done: #166534;
@@ -162,7 +162,7 @@
   --role-user: var(--survey-teal);
   --role-user-bg: #e4f2ef;
   --role-admin: var(--accent-text);
-  --role-admin-bg: #fff5c8;
+  --role-admin-bg: #fcf2d4;
   --role-super: var(--role-admin);
   --role-super-bg: var(--role-admin-bg);
 
@@ -181,14 +181,14 @@
    *
    * 描边单独走 --accent-text 而不是琥珀：琥珀的低透明度叠在页底上会与底不可分辨，
    * 取 --accent-text 的 34% 仍是「淡古铜描边」的观感，但看得见。 */
-  --accent-tint: rgb(255 214 10 / 0.12);
-  --accent-tint-soft: rgb(255 214 10 / 0.16);
+  --accent-tint: rgb(235 181 48 / 0.11);
+  --accent-tint-soft: rgb(235 181 48 / 0.16);
   /* 上面两支的**实底版**：给不透明的白面用（工单行的悬停、次级按钮的悬停、强调格）。
    * 半透明的那两支一旦铺在实底面上，会把面自己的白一起替换掉 —— 面于是又变透明，
    * 幽灵字从底下透回来。数值 = 同一比例的琥珀预先叠在白面上。
    * 要读进 Naive 的也是这一对，所以写成十六进制而不是 color-mix。 */
-  --accent-tint-solid: #fffae2;
-  --accent-tint-soft-solid: #fff8d9;
+  --accent-tint-solid: #fdf7e6;
+  --accent-tint-soft-solid: #fbf1d5;
   --accent-tint-border: color-mix(in srgb, var(--accent-text) 34%, transparent);
   --warn-tint: rgb(245 158 11 / 0.1);
   --warn-tint-border: rgb(245 158 11 / 0.4);
@@ -197,9 +197,9 @@
    * 与 --card 同值但不合并 —— 内容面与控件面是两个语义：哪天要让输入框
    * 从白面上分出来，改这一支是局部的，不会连带整页的面板。 */
   --surface-overlay: #ffffff;
-  --surface-table-head: #f5f5f3;
+  --surface-table-head: #f6f5f1;
   --surface-input: #ffffff;
-  --surface-tooltip: #1b1917;
+  --surface-tooltip: #16181d;
 
   /* ── 墨面（留黑）────────────────────────────────────────────
    * 亮色界面里给**结构性位置**用的墨色块底：表头、页脚带、侧栏封条。
@@ -351,7 +351,7 @@
    *
    * 配套的网格线与内缘发丝线因此也固定是「暗底上的浅线」，**不能复用 --border-subtle**：
    * 它在浅色主题是黑的，铺在暗面板上什么都看不见。 */
-  --veil-mat: #080808;
+  --veil-mat: #121418;
   --veil-grid: rgb(255 255 255 / 0.055);
   --veil-hairline: rgb(255 255 255 / 0.16);
   /* 面板前缘最外那 1px 的"热核心"：整条边里最亮的一线。
@@ -362,12 +362,12 @@
    * 这一支像上面两条一样**只在这一处声明**，因为它脚下永远是暗面板。
    * 不能用 --accent-tint-border 代替：那一支是古铜系，铺到暗面板上比面板本身
    * 还暗，发光会变成一块脏斑。 */
-  --veil-accent-tint: rgb(255 214 10 / 0.38);
+  --veil-accent-tint: rgb(235 181 48 / 0.34);
 
   /* 中心读数里的青色一支（英文引导行、页名代号）。**不能直接用 --secondary**：
      面板恒为暗底，而 --secondary 是 #0f766e，铺在暗面板上小字不达 WCAG AA。
      这里直接取 teal-300，与 --survey-teal 同一色相，不引入新色相。 */
-  --veil-ink-code: #d4d4cf;
+  --veil-ink-code: #d6d3cb;
 }
 
 
@@ -381,7 +381,7 @@
  * 尾段长的强缓动（easing.dev 的常用值）。禁止在组件里另写裸 cubic-bezier。
  */
 :root {
-  --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --motion-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --motion-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* 带过冲的「落下来」：只给一次性、面积很小的东西用（状态徽标落章、括角咬合）。
@@ -395,10 +395,10 @@
    * 看得清"拉到 1500/1950ms，2026-09-18 又跟着"高频导航不该有演出"压回 300ms。同一天
    * 晚些时候恢复成 1360/1580ms —— 读数从"盖住的那一瞬间一闪"搬到了屏幕正中，它就成了一件
    * 真正要读的东西，例外这才有了站得住的理由。详见 base.css 换场区块顶部的说明。 */
-  --motion-dur-press: 120ms;
-  --motion-dur-fast: 150ms;
-  --motion-dur-base: 180ms;
-  --motion-dur-slow: 240ms;
+  --motion-dur-press: 180ms;
+  --motion-dur-fast: 280ms;
+  --motion-dur-base: 380ms;
+  --motion-dur-slow: 520ms;
 
   /* 电子件自己的两档节奏，比上面那四档慢两个数量级 —— 它们是"设备在待机"的背景
    * 呼吸，不是交互反馈，所以**不适用**上面那条"时长 < 200ms"的规矩：
@@ -442,15 +442,15 @@
    * 换场是一场有演出的机械动作（业主 2026-12-16 的决定），不再按「高频导航不该有演出」压短：
    * 屏幕正中有一行字要读，**中文字的停留时长由阅读决定，不由动画决定**。
    * 但起手必须即时 —— 点下去当帧就要有东西动（见 base.css 的 nav-signal 与换场段的闭锁）。 */
-  --motion-dur-route-leave: 200ms;
+  --motion-dur-route-leave: 380ms;
   /* 滑出：盖住之后，整块面板顺着原来的方向继续走，直到完全离屏所用的时长。
    * 它同时是内容层入场过渡的时长（两处读同一组延迟与时长），所以面板的滑出与内容层的入场
    * 在同一刻结束 —— 状态机靠这个用 @after-enter 收尾（见 base.css 的 .route-enter-active）。
    * 开屏层的出场也读这一支：同一段滑出、同一条曲线，「开机」与「切页」才读作出自同一台机器。 */
-  --motion-dur-route-enter: 340ms;
+  --motion-dur-route-enter: 640ms;
 
-  --motion-dur-route-shell-leave: 260ms;
-  --motion-dur-route-shell-enter: 400ms;
+  --motion-dur-route-shell-leave: 460ms;
+  --motion-dur-route-shell-enter: 740ms;
 
   /* 换场三拍：闸板合上来盖住 → 盖住之后的停留 → 滑出。
    *
@@ -467,13 +467,13 @@
    *
    * 空拍归零：旧页的离场曲线前段几乎不动，留空拍等于白等。 */
   --motion-dur-route-latch: 0ms;
-  --motion-dur-route-gate: 240ms;
-  --motion-dur-route-hold: 240ms;
-  --motion-dur-route-hud-out: 120ms;
+  --motion-dur-route-gate: 460ms;
+  --motion-dur-route-hold: 420ms;
+  --motion-dur-route-hud-out: 260ms;
   --motion-dur-route-latch-inline: 0ms;
-  --motion-dur-route-gate-inline: 190ms;
-  --motion-dur-route-hold-inline: 180ms;
-  --motion-dur-route-hud-out-inline: 100ms;
+  --motion-dur-route-gate-inline: 380ms;
+  --motion-dur-route-hold-inline: 340ms;
+  --motion-dur-route-hud-out-inline: 220ms;
 
   /* 减少动效下唯一保留的那一次明暗过渡（压暗一次、提亮一次，总时长是它的两倍）。
      跟换场一起收短：对前庭敏感的用户，一次全屏亮度大幅摇摆 1 秒以上，比"没有过渡"更难接受。 */
@@ -498,9 +498,9 @@
    *   密的（行、字）用 step，疏的（面板、卡片）用 step-assembly，再疏也不超过十来件。
    * 环境 —— 「这台机器一直开着」的那几件慢循环。周期都在十秒以上，
    *   离三次每秒的闪阈差着两个数量级，它们是环境，不是事件。 */
-  --motion-ease-clamp: cubic-bezier(0.24, 1.2, 0.32, 1);
-  --motion-ease-seat: cubic-bezier(0.16, 1, 0.3, 1);
-  --motion-ease-feed: cubic-bezier(0.76, 0, 0.24, 1);
+  --motion-ease-clamp: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-seat: cubic-bezier(0.19, 1, 0.22, 1);
+  --motion-ease-feed: cubic-bezier(0.65, 0, 0.35, 1);
   /* 揭页：面板滑出去时，尾边从屏外扫到屏幕中线只占滑出时长的一成左右。新页的淡入若也走
      ease-out，那一刻它才到四成多 —— 尾边后面露出来的是一张半透明的新页，要等面板走远了才坐实，
      读作「页面在淡入」而不是「板被抽走、纸原来就在下面」。这一支在头一成时间里就走到九成多、
@@ -512,10 +512,10 @@
   --motion-dur-lock: 140ms;
   --motion-dur-clamp: 320ms;
   --motion-dur-sheen: 520ms;
-  --motion-dur-assembly: 960ms;
+  --motion-dur-assembly: 1650ms;
 
-  --motion-step: 28ms;
-  --motion-step-assembly: 36ms;
+  --motion-step: 55ms;
+  --motion-step-assembly: 85ms;
 
   --motion-dur-sweep: 11s;
   --motion-dur-sighting: 80s;
@@ -523,9 +523,9 @@
   --motion-dur-draw: 2200ms;
   /* 装配与交互里几种动作各自的时长，以及两种慢循环的周期。装配内部的先后
      不另设令牌：全部是 --motion-step-assembly 的整数或半数倍，改步进整段节拍一起变。 */
-  --motion-dur-rack: 360ms;
-  --motion-dur-rise: 340ms;
-  --motion-dur-line: 520ms;
+  --motion-dur-rack: 720ms;
+  --motion-dur-rise: 680ms;
+  --motion-dur-line: 920ms;
   --motion-dur-strike: 40ms;
   --motion-step-path: 90ms;
   --motion-dur-march: 1.4s;
