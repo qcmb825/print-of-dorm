@@ -737,30 +737,7 @@
    * ③ 照准环：一根指针在很小的角度里来回照准；
    * ④ 幽灵字：新页露出来的时候从右下角浮上来（闭锁那一段它先退下去，见 @layer 之后的 decor-drift）。 */
 
-  .decor-layer__grid::after {
-    position: absolute;
-    inset: 0;
-    background-image: linear-gradient(
-      90deg,
-      transparent,
-      color-mix(in srgb, var(--endfield-amber) 9%, transparent) 50%,
-      transparent
-    );
-    background-repeat: no-repeat;
-    background-size: 38% 100%;
-    content: '';
-    pointer-events: none;
-    animation: grid-sweep var(--motion-dur-sweep) linear infinite;
-  }
-
-  @keyframes grid-sweep {
-    from {
-      background-position-x: -60%;
-    }
-    to {
-      background-position-x: 160%;
-    }
-  }
+  /* 网格扫描暖光带已随「海报」体系撤除，保持浅灰白底面干净均匀。 */
 
 
   :root[data-veil-phase='in'] .watermark {
@@ -1743,7 +1720,7 @@
 
   .ruler__fill {
     height: 100%;
-    background-color: var(--accent-text);
+    background-color: var(--poster-ink);
     background-image: repeating-linear-gradient(
       90deg,
       color-mix(in srgb, var(--background) 45%, transparent) 0 1px,

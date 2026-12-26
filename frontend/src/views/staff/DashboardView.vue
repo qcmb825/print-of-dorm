@@ -45,8 +45,8 @@ const palette = computed<ChartPalette>(() => {
        琥珀 #f5a800 铺上去只有约 1.8:1 会整条消失。走 --accent-text。
        注意 options.ts 会在这串色值后面拼十六进制 alpha（如 `${p.primary}59`），
        所以它必须是 6 位 hex —— --accent-text 本来就是字面 hex，成立。 */
-    primary: t.accentText,
-    secondary: t.secondary,
+    primary: t.textPrimary,
+    secondary: t.accentText,
     ok: t.ok,
     err: t.err,
     warn: t.warn,

@@ -162,6 +162,15 @@ async function load(silent = false): Promise<void> {
     if (selectedId.value && !tickets.value.some((item) => item.id === selectedId.value)) {
       selectedId.value = null
     }
+    // 桌面端宽屏默认选中第一条工单，避免右侧 65% 主区域大片空白（窄屏保持抽屉关闭）
+    if (
+      selectedId.value === null &&
+      tickets.value.length > 0 &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(min-width: 1024px)').matches
+    ) {
+      selectedId.value = tickets.value[0].id
+    }
     const answered = data.tickets.filter((item) => (item.unread ?? 0) > (unreadBefore.get(item.id) ?? 0))
     if (answered.length) void nextTick(() => answered.forEach((item) => rescan(item.id)))
   } catch (error) {

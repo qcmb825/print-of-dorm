@@ -333,11 +333,11 @@ function onWinnersEnter(el: Element, done: () => void): void {
               </div>
               <div
                 v-else
-                class="grid h-24 w-full max-w-32 shrink-0 place-items-center border sm:w-32"
-                style="border-color: var(--border)"
+                class="lottery-prize-emblem grid h-24 w-full max-w-32 shrink-0 place-content-center gap-1 text-center sm:w-32"
                 aria-hidden="true"
               >
-                <span class="readout">NO IMAGE</span>
+                <Trophy :size="20" class="mx-auto" />
+                <span class="lottery-prize-emblem__code">PRIZE {{ String(index + 1).padStart(2, '0') }}</span>
               </div>
               <div class="min-w-0 flex-1">
                 <h3 class="font-heading text-base font-bold">
@@ -376,7 +376,8 @@ function onWinnersEnter(el: Element, done: () => void): void {
                 >
                   撤回参与
                 </NButton>
-                <span class="tech-label tech-label--cn text-xs text-ink-3">已参与 · 开奖前可撤回</span>
+                <span class="lottery-joined-pill">已参与</span>
+                <span class="tech-label tech-label--cn text-xs text-ink-2">开奖前可撤回</span>
               </div>
             </template>
             <template v-else-if="round.ineligible_reason === 'no_pickup'">
@@ -391,7 +392,7 @@ function onWinnersEnter(el: Element, done: () => void): void {
               <p class="mt-1.5 text-xs text-ink-3">参与已截止，正在等开奖结果</p>
             </template>
             <template v-else>
-              <NButton :loading="actingId === round.id" @click="join(round)">我也要参与</NButton>
+              <NButton type="primary" class="!font-bold" :loading="actingId === round.id" @click="join(round)">我也要参与</NButton>
             </template>
           </div>
 
