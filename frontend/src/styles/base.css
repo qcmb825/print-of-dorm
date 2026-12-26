@@ -1933,23 +1933,41 @@
     z-index: 90;
     display: grid;
     place-items: center;
-    background-color: var(--veil-mat);
+    overflow: hidden;
     pointer-events: none;
+  }
+
+  /* 上下深曜岩帷幕：从容合拢，杜绝突兀黑闪 */
+  .post__curtain {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 50.5%;
+    background-color: var(--veil-mat);
+    will-change: transform;
+  }
+
+  .post__curtain--top {
+    top: 0;
+    transform-origin: top center;
+    animation: post-curtain-top 580ms var(--motion-ease-seat) both;
+  }
+
+  .post__curtain--bottom {
+    bottom: 0;
+    transform-origin: bottom center;
+    animation: post-curtain-bottom 580ms var(--motion-ease-seat) both;
   }
 
   .post__mat {
     position: relative;
+    z-index: 2;
     width: 100%;
     height: 100%;
-    padding: 24px;
-    /* 这一层脚下永远是暗面板（--veil-mat），所以文字走与换场读数同一组令牌：
-       前面的标签用 --veil-ink-code（青色，暗底上 10:1），
-       值用 --primary（荧光黄）—— 不写 #fff 字面量，那样改配色时它会脱队。 */
-    color: var(--primary);
+    padding: 28px 32px;
+    color: var(--poster-on);
   }
 
-  /* 网格与换场面板同尺度（48px）：这一层是"同一台机器的另一块屏"。
-     换场面板的网格是 48px（见 .route-veil__blade），两套尺度必须一致。 */
   .post__grid {
     position: absolute;
     inset: 0;
@@ -1957,82 +1975,225 @@
       linear-gradient(var(--veil-grid) 1px, transparent 1px),
       linear-gradient(90deg, var(--veil-grid) 1px, transparent 1px);
     background-size: 48px 48px;
+    animation: post-fade-in 900ms var(--motion-ease-out) 180ms both;
   }
 
   .post__head,
   .post__foot {
     position: absolute;
-    right: 24px;
-    left: 24px;
+    right: 32px;
+    left: 32px;
     display: flex;
     justify-content: space-between;
+    animation: post-fade-in 760ms var(--motion-ease-out) 280ms both;
   }
 
   .post__head .readout,
   .post__foot .readout {
-    color: rgb(255 255 255 / 0.62);
+    color: rgb(244 243 239 / 0.46);
+    letter-spacing: 0.18em;
   }
 
   .post__head {
-    top: 20px;
+    top: 24px;
   }
 
   .post__foot {
-    bottom: 20px;
+    bottom: 24px;
   }
 
-  .post__lines {
+  .post__stage {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: min(440px, 82vw);
-    font-family: var(--stack-mono);
-    font-size: var(--text-sm);
-    letter-spacing: 0.08em;
-    transform: translate(-50%, -50%);
-  }
-
-  /* 四行固定高度：打字的行在变长，行高不能跟着变 ——
-     否则整个自检块会在打字过程中一行一行往下沉，读起来像在抖。 */
-  /* 未完成的行用 --veil-ink-code（青色，暗底上 10:1）而不是 --veil-hairline：
-     后者是 14% 白，压在 --veil-mat 上只有约 1.4:1 —— 它本来只是**发丝线**的墨色，
-     拿它当正文等于让自检读数不可读。 */
-  .post__line {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
-    height: 32px;
-    color: var(--veil-ink-code);
+    flex-direction: column;
+    align-items: center;
+    width: min(560px, 86vw);
+    transform: translate(-50%, -50%);
+    transition:
+      opacity 420ms var(--motion-ease-out),
+      transform 420ms var(--motion-ease-out);
   }
 
-  .post__line--ok .post__value {
+  .post__mask {
+    overflow: hidden;
+  }
+
+  .post__eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 12px;
     color: var(--primary);
+    font-family: var(--stack-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.28em;
+    animation: post-mask-up 760ms var(--motion-ease-seat) 260ms both;
   }
 
-  .post__label {
-    flex: none;
-    color: var(--veil-ink-code);
+  .post__dot {
+    width: 6px;
+    height: 6px;
+    background: var(--primary);
+    box-shadow: 0 0 12px rgb(235 181 48 / 0.55);
   }
 
-  .post__dots {
-    flex: 1 1 auto;
+  .post__hero {
+    margin: 0;
+    color: var(--poster-on);
+    font-family: var(--stack-heading);
+    font-size: clamp(40px, 6vw, 68px);
+    font-weight: 600;
+    line-height: 1.04;
+    letter-spacing: 0.16em;
+    text-indent: 0.16em;
+    animation: post-hero-reveal 940ms var(--motion-ease-seat) 320ms both;
+  }
+
+  .post__horizon {
+    position: relative;
+    width: 100%;
     height: 1px;
-    border-bottom: 1px dotted var(--veil-hairline);
-    opacity: 0.5;
+    margin: 22px 0 18px;
   }
 
-  /* 值的宽度留够最长那一行（ESTABLISHED），换行不会把点线挤短。 */
-  .post__value {
-    flex: none;
-    min-width: 8ch;
-    text-align: right;
+  .post__horizon-track {
+    position: absolute;
+    inset: 0;
+    background: rgb(244 243 239 / 0.16);
+    transform-origin: center;
+    animation: post-horizon-open 860ms var(--motion-ease-seat) 240ms both;
   }
 
-  /* 整层退场：一次淡出就够，它紧接着会被换场面板接管。
-     减少动效下这一层压根不挂载（JS 侧直接交棒），所以不需要降级分支。 */
+  .post__horizon-beam {
+    position: absolute;
+    top: -0.5px;
+    bottom: -0.5px;
+    left: 0;
+    width: 100%;
+    background: linear-gradient(90deg, transparent 0%, var(--primary) 45%, var(--primary) 100%);
+    transform-origin: left center;
+    animation: post-beam-sweep 1100ms var(--motion-ease-seat) 420ms both;
+  }
+
+  .post__sub {
+    margin: 0;
+    color: rgb(244 243 239 / 0.72);
+    font-family: var(--stack-body);
+    font-size: 13px;
+    letter-spacing: 0.2em;
+    text-indent: 0.2em;
+    animation: post-mask-up 760ms var(--motion-ease-seat) 440ms both;
+  }
+
+  .post__nodes {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 24px;
+    margin: 26px 0 0;
+    padding: 0;
+    list-style: none;
+    animation: post-fade-in 700ms var(--motion-ease-out) 480ms both;
+  }
+
+  .post__node {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: rgb(244 243 239 / 0.34);
+    font-family: var(--stack-mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    transition: color 480ms var(--motion-ease-out);
+  }
+
+  .post__node-dot {
+    width: 5px;
+    height: 5px;
+    border: 1px solid rgb(244 243 239 / 0.32);
+    background: transparent;
+    transition:
+      background-color 480ms var(--motion-ease-out),
+      border-color 480ms var(--motion-ease-out),
+      box-shadow 480ms var(--motion-ease-out);
+  }
+
+  .post__node-code {
+    color: inherit;
+    opacity: 0.7;
+  }
+
+  .post__node--on {
+    color: var(--poster-on);
+  }
+
+  .post__node--on .post__node-dot {
+    border-color: var(--primary);
+    background: var(--primary);
+    box-shadow: 0 0 10px rgb(235 181 48 / 0.5);
+  }
+
+  /* 优雅退场：主体轻盈上浮淡出，整体平滑交棒给路由转场 */
+  .post[data-finished] .post__stage {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% - 10px));
+  }
+
   .post[data-finished] {
     opacity: 0;
-    transition: opacity var(--motion-dur-fast) var(--motion-ease-in-out);
+    transition: opacity 420ms var(--motion-ease-out);
+  }
+
+  @keyframes post-curtain-top {
+    from { transform: translateY(-100%); }
+    to { transform: translateY(0); }
+  }
+
+  @keyframes post-curtain-bottom {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+
+  @keyframes post-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes post-mask-up {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 100%, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes post-hero-reveal {
+    from {
+      opacity: 0;
+      letter-spacing: 0.28em;
+      transform: translate3d(0, 28%, 0);
+    }
+    to {
+      opacity: 1;
+      letter-spacing: 0.16em;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes post-horizon-open {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+
+  @keyframes post-beam-sweep {
+    from { transform: scaleX(0); opacity: 0.4; }
+    to { transform: scaleX(1); opacity: 1; }
   }
 
   /* ══ 转场回执条 ═════════════════════════════════════════════════
