@@ -47,7 +47,7 @@ function finish(): void {
     handoff = undefined
     visible.value = false
     emit('done')
-  }, 420)
+  }, 280)
 }
 
 onMounted(() => {
@@ -57,10 +57,10 @@ onMounted(() => {
   }
   visible.value = true
   // 三阶段节点从容依次点亮，与香槟金地平线推进同步
-  timers.push(setTimeout(() => { activeStage.value = 0 }, 520))
-  timers.push(setTimeout(() => { activeStage.value = 1 }, 820))
-  timers.push(setTimeout(() => { activeStage.value = 2 }, 1120))
-  timers.push(setTimeout(finish, 1580))
+  timers.push(setTimeout(() => { activeStage.value = 0 }, 320))
+  timers.push(setTimeout(() => { activeStage.value = 1 }, 520))
+  timers.push(setTimeout(() => { activeStage.value = 2 }, 720))
+  timers.push(setTimeout(finish, 1020))
   timers.push(setTimeout(finish, HARD_LIMIT_MS))
 })
 

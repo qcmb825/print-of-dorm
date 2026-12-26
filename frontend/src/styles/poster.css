@@ -1035,16 +1035,16 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .poster__plate::before {
-    animation: poster-plate-in 920ms var(--motion-ease-seat) 160ms both;
+    animation: poster-plate-in 600ms var(--motion-ease-seat) 100ms both;
   }
 
   .poster__giant-a,
   .poster__giant-b {
-    animation: poster-rise 980ms var(--motion-ease-seat) both;
+    animation: poster-rise 640ms var(--motion-ease-seat) both;
   }
 
   .poster__giant-b {
-    animation-delay: 140ms;
+    animation-delay: 90ms;
   }
 }
 
@@ -1155,7 +1155,7 @@
 
   [data-shell='student'] > header .nav-link--active,
   [data-shell='staff'] > aside .nav-link--active {
-    animation: hg-block-wipe 620ms var(--motion-ease-seat) both;
+    animation: hg-block-wipe 420ms var(--motion-ease-seat) both;
   }
 
   [data-shell='student'] > nav.fixed .nav-link {
@@ -1173,7 +1173,7 @@
   }
 
   .notice-bar {
-    animation: hg-wipe-right 720ms var(--motion-ease-seat) both;
+    animation: hg-wipe-right 480ms var(--motion-ease-seat) both;
   }
 
   .notice-bar .tap-area {
@@ -1185,70 +1185,70 @@
   }
 
   .ink-plate .hazard {
-    animation: veil-hazard-march 22s linear infinite;
+    animation: veil-hazard-march 16s linear infinite;
   }
 
   /* ── 2. PageHeader（.ph）从容优雅装配序列 ─────────────────────── */
   .ph__code {
-    animation: hg-wipe-right 680ms var(--motion-ease-seat) 40ms both;
+    animation: hg-wipe-right 440ms var(--motion-ease-seat) 20ms both;
   }
 
   .ph__en {
-    animation: hg-slide-right 720ms var(--motion-ease-out) 120ms both;
+    animation: hg-slide-right 480ms var(--motion-ease-out) 70ms both;
   }
 
   .ph__meta-rule {
     transform-origin: left center;
-    animation: hg-scale-x 900ms var(--motion-ease-seat) 180ms both;
+    animation: hg-scale-x 600ms var(--motion-ease-seat) 100ms both;
   }
 
   .ph__index {
-    animation: hg-rise-in 820ms var(--motion-ease-seat) 160ms both;
+    animation: hg-rise-in 540ms var(--motion-ease-seat) 90ms both;
   }
 
   .ph__index::after {
-    animation: hg-block-wipe 780ms var(--motion-ease-seat) 320ms both;
+    animation: hg-block-wipe 500ms var(--motion-ease-seat) 180ms both;
   }
 
   .ph__title {
-    animation: hg-rise-in 800ms var(--motion-ease-seat) 220ms both;
+    animation: hg-rise-in 520ms var(--motion-ease-seat) 120ms both;
   }
 
   .ph__sub {
-    animation: hg-rise-in 760ms var(--motion-ease-out) 320ms both;
+    animation: hg-rise-in 480ms var(--motion-ease-out) 180ms both;
   }
 
   .ph__rule {
     transform-origin: left center;
-    animation: hg-scale-x 1040ms var(--motion-ease-seat) 280ms both;
+    animation: hg-scale-x 680ms var(--motion-ease-seat) 160ms both;
   }
 
   /* ── 3. 登录页海报与认证卡片优雅编排 ───────────────────────────── */
   .poster__top {
-    animation: hg-slide-right 780ms var(--motion-ease-out) 100ms both;
+    animation: hg-slide-right 500ms var(--motion-ease-out) 60ms both;
   }
 
   .poster__vertical {
-    animation: hg-rise-in 860ms var(--motion-ease-out) 220ms both;
+    animation: hg-rise-in 560ms var(--motion-ease-out) 140ms both;
   }
 
   .poster__plate-tag,
   .poster__headline,
   .poster__subline {
-    animation: hg-slide-right 820ms var(--motion-ease-seat) 260ms both;
+    animation: hg-slide-right 540ms var(--motion-ease-seat) 160ms both;
   }
 
   .poster__flow > * {
-    animation: hg-rise-in 760ms var(--motion-ease-seat) both;
+    animation: hg-rise-in 320ms var(--motion-ease-seat) both;
     transition: transform var(--motion-dur-base) var(--motion-ease-out);
   }
 
-  .poster__flow > *:nth-child(1) { animation-delay: 380ms; }
-  .poster__flow > *:nth-child(2) { animation-delay: 490ms; }
-  .poster__flow > *:nth-child(3) { animation-delay: 600ms; }
+  .poster__flow > *:nth-child(1) { animation-delay: 220ms; }
+  .poster__flow > *:nth-child(2) { animation-delay: 290ms; }
+  .poster__flow > *:nth-child(3) { animation-delay: 360ms; }
 
   .poster__foot {
-    animation: hg-rise-in 780ms var(--motion-ease-out) 660ms both;
+    animation: hg-rise-in 520ms var(--motion-ease-out) 400ms both;
   }
 
   @media (hover: hover) {
@@ -1277,20 +1277,20 @@
   .login-card,
   .login-sheet,
   .sheet {
-    animation: hg-rise-in 860ms var(--motion-ease-seat) 160ms both;
+    animation: hg-rise-in 580ms var(--motion-ease-seat) 100ms both;
   }
 
   .login-mobile-masthead {
-    animation: hg-block-wipe 780ms var(--motion-ease-seat) both;
+    animation: hg-block-wipe 520ms var(--motion-ease-seat) both;
   }
 
   .login-mobile-flow > * {
-    animation: hg-rise-in 720ms var(--motion-ease-seat) both;
+    animation: hg-rise-in 480ms var(--motion-ease-seat) both;
   }
 
-  .login-mobile-flow > *:nth-child(1) { animation-delay: 180ms; }
-  .login-mobile-flow > *:nth-child(2) { animation-delay: 290ms; }
-  .login-mobile-flow > *:nth-child(3) { animation-delay: 400ms; }
+  .login-mobile-flow > *:nth-child(1) { animation-delay: 110ms; }
+  .login-mobile-flow > *:nth-child(2) { animation-delay: 180ms; }
+  .login-mobile-flow > *:nth-child(3) { animation-delay: 250ms; }
 
   /* ── 4. 数据卡 / 工单 / 榜单 / 抽奖 / 空态 ─────────────────────── */
   .stat-card,
@@ -1348,8 +1348,8 @@
 
   .ruler__fill {
     transform-origin: left center;
-    animation: hg-scale-x 960ms var(--motion-ease-seat) 220ms both;
-    transition: width 720ms var(--motion-ease-seat);
+    animation: hg-scale-x 640ms var(--motion-ease-seat) 130ms both;
+    transition: width 480ms var(--motion-ease-seat);
   }
 
   /* 抽奖徽章与状态胶囊 */
@@ -1375,7 +1375,7 @@
   }
 
   .lottery-joined-pill {
-    animation: hg-rise-in 640ms var(--motion-ease-seat) 200ms both;
+    animation: hg-rise-in 440ms var(--motion-ease-seat) 120ms both;
   }
 
   /* 空态进场 */
@@ -1385,7 +1385,7 @@
 
   .empty-state .ticks {
     transform-origin: center;
-    animation: hg-scale-x 860ms var(--motion-ease-seat) 240ms both;
+    animation: hg-scale-x 560ms var(--motion-ease-seat) 140ms both;
   }
 
   /* ── 5. 全站 Naive UI 交互控件与弹层 ────────────────────────────── */
@@ -1495,7 +1495,7 @@
   .n-dropdown-menu,
   .n-popover,
   .n-popover-shared {
-    animation: hg-pop-in 360ms var(--motion-ease-seat) both;
+    animation: hg-pop-in 240ms var(--motion-ease-seat) both;
   }
 
   .n-dropdown-option-body {
@@ -1512,7 +1512,7 @@
 
   /* Toast 顶部优雅滑入 */
   .n-message {
-    animation: hg-toast-in 480ms var(--motion-ease-seat) both;
+    animation: hg-toast-in 320ms var(--motion-ease-seat) both;
   }
 
   /* 表格行、分页、标签、提示条 */
@@ -1535,7 +1535,7 @@
   }
 
   .n-alert {
-    animation: hg-wipe-right 640ms var(--motion-ease-seat) both;
+    animation: hg-wipe-right 420ms var(--motion-ease-seat) both;
   }
 
   /* ── 6. 公共终端关键帧（克制位移 + 长尾优雅落定） ─────────────── */

@@ -395,10 +395,10 @@
    * 看得清"拉到 1500/1950ms，2026-09-18 又跟着"高频导航不该有演出"压回 300ms。同一天
    * 晚些时候恢复成 1360/1580ms —— 读数从"盖住的那一瞬间一闪"搬到了屏幕正中，它就成了一件
    * 真正要读的东西，例外这才有了站得住的理由。详见 base.css 换场区块顶部的说明。 */
-  --motion-dur-press: 180ms;
-  --motion-dur-fast: 280ms;
-  --motion-dur-base: 380ms;
-  --motion-dur-slow: 520ms;
+  --motion-dur-press: 140ms;
+  --motion-dur-fast: 200ms;
+  --motion-dur-base: 260ms;
+  --motion-dur-slow: 360ms;
 
   /* 电子件自己的两档节奏，比上面那四档慢两个数量级 —— 它们是"设备在待机"的背景
    * 呼吸，不是交互反馈，所以**不适用**上面那条"时长 < 200ms"的规矩：
@@ -442,15 +442,15 @@
    * 换场是一场有演出的机械动作（业主 2026-12-16 的决定），不再按「高频导航不该有演出」压短：
    * 屏幕正中有一行字要读，**中文字的停留时长由阅读决定，不由动画决定**。
    * 但起手必须即时 —— 点下去当帧就要有东西动（见 base.css 的 nav-signal 与换场段的闭锁）。 */
-  --motion-dur-route-leave: 380ms;
+  --motion-dur-route-leave: 270ms;
   /* 滑出：盖住之后，整块面板顺着原来的方向继续走，直到完全离屏所用的时长。
    * 它同时是内容层入场过渡的时长（两处读同一组延迟与时长），所以面板的滑出与内容层的入场
    * 在同一刻结束 —— 状态机靠这个用 @after-enter 收尾（见 base.css 的 .route-enter-active）。
    * 开屏层的出场也读这一支：同一段滑出、同一条曲线，「开机」与「切页」才读作出自同一台机器。 */
-  --motion-dur-route-enter: 640ms;
+  --motion-dur-route-enter: 460ms;
 
-  --motion-dur-route-shell-leave: 460ms;
-  --motion-dur-route-shell-enter: 740ms;
+  --motion-dur-route-shell-leave: 330ms;
+  --motion-dur-route-shell-enter: 540ms;
 
   /* 换场三拍：闸板合上来盖住 → 盖住之后的停留 → 滑出。
    *
@@ -467,13 +467,13 @@
    *
    * 空拍归零：旧页的离场曲线前段几乎不动，留空拍等于白等。 */
   --motion-dur-route-latch: 0ms;
-  --motion-dur-route-gate: 460ms;
-  --motion-dur-route-hold: 420ms;
-  --motion-dur-route-hud-out: 260ms;
+  --motion-dur-route-gate: 330ms;
+  --motion-dur-route-hold: 280ms;
+  --motion-dur-route-hud-out: 190ms;
   --motion-dur-route-latch-inline: 0ms;
-  --motion-dur-route-gate-inline: 380ms;
-  --motion-dur-route-hold-inline: 340ms;
-  --motion-dur-route-hud-out-inline: 220ms;
+  --motion-dur-route-gate-inline: 270ms;
+  --motion-dur-route-hold-inline: 230ms;
+  --motion-dur-route-hud-out-inline: 160ms;
 
   /* 减少动效下唯一保留的那一次明暗过渡（压暗一次、提亮一次，总时长是它的两倍）。
      跟换场一起收短：对前庭敏感的用户，一次全屏亮度大幅摇摆 1 秒以上，比"没有过渡"更难接受。 */
@@ -512,10 +512,10 @@
   --motion-dur-lock: 140ms;
   --motion-dur-clamp: 320ms;
   --motion-dur-sheen: 520ms;
-  --motion-dur-assembly: 1650ms;
+  --motion-dur-assembly: 1180ms;
 
-  --motion-step: 55ms;
-  --motion-step-assembly: 85ms;
+  --motion-step: 40ms;
+  --motion-step-assembly: 56ms;
 
   --motion-dur-sweep: 11s;
   --motion-dur-sighting: 80s;
@@ -523,9 +523,9 @@
   --motion-dur-draw: 2200ms;
   /* 装配与交互里几种动作各自的时长，以及两种慢循环的周期。装配内部的先后
      不另设令牌：全部是 --motion-step-assembly 的整数或半数倍，改步进整段节拍一起变。 */
-  --motion-dur-rack: 720ms;
-  --motion-dur-rise: 680ms;
-  --motion-dur-line: 920ms;
+  --motion-dur-rack: 520ms;
+  --motion-dur-rise: 480ms;
+  --motion-dur-line: 660ms;
   --motion-dur-strike: 40ms;
   --motion-step-path: 90ms;
   --motion-dur-march: 1.4s;

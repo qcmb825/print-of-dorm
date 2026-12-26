@@ -1950,13 +1950,13 @@
   .post__curtain--top {
     top: 0;
     transform-origin: top center;
-    animation: post-curtain-top 580ms var(--motion-ease-seat) both;
+    animation: post-curtain-top 360ms var(--motion-ease-seat) both;
   }
 
   .post__curtain--bottom {
     bottom: 0;
     transform-origin: bottom center;
-    animation: post-curtain-bottom 580ms var(--motion-ease-seat) both;
+    animation: post-curtain-bottom 360ms var(--motion-ease-seat) both;
   }
 
   .post__mat {
@@ -1975,7 +1975,7 @@
       linear-gradient(var(--veil-grid) 1px, transparent 1px),
       linear-gradient(90deg, var(--veil-grid) 1px, transparent 1px);
     background-size: 48px 48px;
-    animation: post-fade-in 900ms var(--motion-ease-out) 180ms both;
+    animation: post-fade-in 560ms var(--motion-ease-out) 100ms both;
   }
 
   .post__head,
@@ -1985,7 +1985,7 @@
     left: 32px;
     display: flex;
     justify-content: space-between;
-    animation: post-fade-in 760ms var(--motion-ease-out) 280ms both;
+    animation: post-fade-in 480ms var(--motion-ease-out) 160ms both;
   }
 
   .post__head .readout,
@@ -2012,8 +2012,8 @@
     width: min(560px, 86vw);
     transform: translate(-50%, -50%);
     transition:
-      opacity 420ms var(--motion-ease-out),
-      transform 420ms var(--motion-ease-out);
+      opacity 280ms var(--motion-ease-out),
+      transform 280ms var(--motion-ease-out);
   }
 
   .post__mask {
@@ -2030,7 +2030,7 @@
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.28em;
-    animation: post-mask-up 760ms var(--motion-ease-seat) 260ms both;
+    animation: post-mask-up 520ms var(--motion-ease-seat) 150ms both;
   }
 
   .post__dot {
@@ -2049,7 +2049,7 @@
     line-height: 1.04;
     letter-spacing: 0.16em;
     text-indent: 0.16em;
-    animation: post-hero-reveal 940ms var(--motion-ease-seat) 320ms both;
+    animation: post-hero-reveal 620ms var(--motion-ease-seat) 190ms both;
   }
 
   .post__horizon {
@@ -2064,7 +2064,7 @@
     inset: 0;
     background: rgb(244 243 239 / 0.16);
     transform-origin: center;
-    animation: post-horizon-open 860ms var(--motion-ease-seat) 240ms both;
+    animation: post-horizon-open 560ms var(--motion-ease-seat) 140ms both;
   }
 
   .post__horizon-beam {
@@ -2075,7 +2075,7 @@
     width: 100%;
     background: linear-gradient(90deg, transparent 0%, var(--primary) 45%, var(--primary) 100%);
     transform-origin: left center;
-    animation: post-beam-sweep 1100ms var(--motion-ease-seat) 420ms both;
+    animation: post-beam-sweep 720ms var(--motion-ease-seat) 240ms both;
   }
 
   .post__sub {
@@ -2085,7 +2085,7 @@
     font-size: 13px;
     letter-spacing: 0.2em;
     text-indent: 0.2em;
-    animation: post-mask-up 760ms var(--motion-ease-seat) 440ms both;
+    animation: post-mask-up 500ms var(--motion-ease-seat) 260ms both;
   }
 
   .post__nodes {
@@ -2096,7 +2096,7 @@
     margin: 26px 0 0;
     padding: 0;
     list-style: none;
-    animation: post-fade-in 700ms var(--motion-ease-out) 480ms both;
+    animation: post-fade-in 460ms var(--motion-ease-out) 280ms both;
   }
 
   .post__node {
@@ -2107,7 +2107,7 @@
     font-family: var(--stack-mono);
     font-size: 11px;
     letter-spacing: 0.14em;
-    transition: color 480ms var(--motion-ease-out);
+    transition: color 300ms var(--motion-ease-out);
   }
 
   .post__node-dot {
@@ -2116,9 +2116,9 @@
     border: 1px solid rgb(244 243 239 / 0.32);
     background: transparent;
     transition:
-      background-color 480ms var(--motion-ease-out),
-      border-color 480ms var(--motion-ease-out),
-      box-shadow 480ms var(--motion-ease-out);
+      background-color 300ms var(--motion-ease-out),
+      border-color 300ms var(--motion-ease-out),
+      box-shadow 300ms var(--motion-ease-out);
   }
 
   .post__node-code {
@@ -2144,7 +2144,7 @@
 
   .post[data-finished] {
     opacity: 0;
-    transition: opacity 420ms var(--motion-ease-out);
+    transition: opacity 280ms var(--motion-ease-out);
   }
 
   @keyframes post-curtain-top {
