@@ -108,7 +108,7 @@ function assemblyWindowMs(): number {
  *  同一条选择器若直接驱动动画，里外两层会各排各的。页面要让自己的一块排进这条序列，
  *  给它挂 data-asm 即可；要把它排除出去（比如一块自己另有动画的面板），用 data-asm="skip"。 */
 const ASM_BLOCKS =
-  '.panel, .panel-raised, .gauge, .wo, .ink-plate, .n-data-table, .n-skeleton, [data-asm]'
+  '.panel, .panel-raised, .gauge, .wo, .ink-plate, .n-data-table, .n-skeleton, .n-upload-dragger, .empty-state, .upload-mode-bar, .n-alert, .n-tabs, [data-asm]'
 const ASM_SKIP = '[data-asm="skip"], [data-asm-skip] *'
 const ASM_BLOCK_CLASS = 'asm-block'
 

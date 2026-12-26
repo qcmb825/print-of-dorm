@@ -1089,3 +1089,523 @@
     transform: translateY(1px);
   }
 }
+
+/* ══ 全站鹰角色块终端动效体系（All-Elements Hypergryph Motion）═══════════
+ * 覆盖顶栏/侧栏/底栏/页脚、PageHeader、登录海报、数据卡/工单/榜单/抽奖/空态、
+ * 以及全站按钮/表单/上传区/标签/表格/分页/弹窗/抽屉/下拉/Toast，
+ * 全部走利落强减速曲线并受 prefers-reduced-motion 约束。 */
+
+/* 弹窗/抽屉/Toast 基础终端硬边投影（与运动无关的色块骨相） */
+.n-message {
+  border: 1.5px solid var(--poster-ink) !important;
+  box-shadow: 4px 4px 0 var(--poster-ink) !important;
+}
+
+.n-drawer {
+  border-color: var(--poster-ink) !important;
+}
+
+.n-drawer::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: 3px;
+  background: linear-gradient(90deg, var(--poster-ink) 0 18%, var(--primary) 18% 82%, var(--poster-ink) 82% 100%);
+  content: '';
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ── 1. Shell & Chrome（品牌、导航、公告条、页脚） ─────────────── */
+  [data-shell='student'] > header a[href='/'],
+  [data-shell='staff'] > aside a[href='/'] {
+    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  [data-shell='student'] > header a[href='/']:hover .grid,
+  [data-shell='staff'] > aside a[href='/']:hover .grid {
+    transform: translate(-1px, -1px) scale(1.04);
+    box-shadow: 2px 2px 0 var(--primary);
+  }
+
+  [data-shell='student'] > header a[href='/'] .grid,
+  [data-shell='staff'] > aside a[href='/'] .grid {
+    transition:
+      transform var(--motion-dur-fast) var(--motion-ease-out),
+      box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  [data-shell='student'] > header .nav-link svg,
+  [data-shell='staff'] > aside .nav-link svg,
+  [data-shell='student'] > nav.fixed .nav-link svg {
+    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  [data-shell='student'] > header .nav-link:hover svg,
+  [data-shell='staff'] > aside .nav-link:hover svg {
+    transform: translateY(-1px) scale(1.08);
+  }
+
+  [data-shell='student'] > header .nav-link--active,
+  [data-shell='staff'] > aside .nav-link--active {
+    animation: hg-block-wipe 280ms var(--motion-ease-out) both;
+  }
+
+  [data-shell='student'] > nav.fixed .nav-link {
+    transition:
+      color var(--motion-dur-fast) var(--motion-ease-out),
+      transform var(--motion-dur-press) var(--motion-ease-out);
+  }
+
+  [data-shell='student'] > nav.fixed .nav-link:active {
+    transform: scale(0.94);
+  }
+
+  [data-shell='student'] > nav.fixed .nav-link--active svg {
+    transform: translateY(-2px) scale(1.08);
+  }
+
+  .notice-bar {
+    animation: hg-wipe-right 340ms var(--motion-ease-out) both;
+  }
+
+  .notice-bar .tap-area {
+    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  .notice-bar .tap-area:hover {
+    transform: rotate(90deg);
+  }
+
+  .ink-plate .hazard {
+    animation: veil-hazard-march 4.5s linear infinite;
+  }
+
+  /* ── 2. PageHeader（.ph）终端装配序列 ─────────────────────────── */
+  .ph__code {
+    animation: hg-wipe-right 280ms var(--motion-ease-out) both;
+  }
+
+  .ph__en {
+    animation: hg-slide-right 320ms var(--motion-ease-out) 45ms both;
+  }
+
+  .ph__meta-rule {
+    transform-origin: left center;
+    animation: hg-scale-x 440ms var(--motion-ease-out) 70ms both;
+  }
+
+  .ph__index {
+    animation: hg-rise-in 420ms var(--motion-ease-seat) 55ms both;
+  }
+
+  .ph__index::after {
+    animation: hg-block-wipe 380ms var(--motion-ease-out) 130ms both;
+  }
+
+  .ph__title {
+    animation: hg-rise-in 380ms var(--motion-ease-seat) 85ms both;
+  }
+
+  .ph__sub {
+    animation: hg-rise-in 360ms var(--motion-ease-out) 135ms both;
+  }
+
+  .ph__rule {
+    transform-origin: left center;
+    animation: hg-scale-x 480ms var(--motion-ease-out) 110ms both;
+  }
+
+  /* ── 3. 登录页海报与认证卡片全元素编排 ─────────────────────────── */
+  .poster__top {
+    animation: hg-slide-right 360ms var(--motion-ease-out) 60ms both;
+  }
+
+  .poster__vertical {
+    animation: hg-rise-in 420ms var(--motion-ease-out) 140ms both;
+  }
+
+  .poster__plate-tag,
+  .poster__headline,
+  .poster__subline {
+    animation: hg-slide-right 380ms var(--motion-ease-out) 160ms both;
+  }
+
+  .poster__flow > * {
+    animation: hg-rise-in 380ms var(--motion-ease-seat) both;
+    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  .poster__flow > *:nth-child(1) { animation-delay: 210ms; }
+  .poster__flow > *:nth-child(2) { animation-delay: 270ms; }
+  .poster__flow > *:nth-child(3) { animation-delay: 330ms; }
+
+  .poster__foot {
+    animation: hg-rise-in 380ms var(--motion-ease-out) 340ms both;
+  }
+
+  @media (hover: hover) {
+    .poster__flow > *:hover {
+      transform: translateY(-2px);
+    }
+  }
+
+  .poster__share {
+    transition:
+      background-color var(--motion-dur-fast) var(--motion-ease-out),
+      transform var(--motion-dur-fast) var(--motion-ease-out),
+      box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  .poster__share:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 3px 3px 0 rgb(255 255 255 / 0.28);
+  }
+
+  .poster__share:active {
+    transform: translate(0, 0);
+    box-shadow: none;
+  }
+
+  .login-card,
+  .login-sheet,
+  .sheet {
+    animation: hg-rise-in 420ms var(--motion-ease-seat) 110ms both;
+  }
+
+  .login-mobile-masthead {
+    animation: hg-block-wipe 420ms var(--motion-ease-out) both;
+  }
+
+  .login-mobile-flow > * {
+    animation: hg-rise-in 340ms var(--motion-ease-seat) both;
+  }
+
+  .login-mobile-flow > *:nth-child(1) { animation-delay: 90ms; }
+  .login-mobile-flow > *:nth-child(2) { animation-delay: 145ms; }
+  .login-mobile-flow > *:nth-child(3) { animation-delay: 200ms; }
+
+  /* ── 4. 数据卡 / 工单 / 榜单 / 抽奖 / 空态 ─────────────────────── */
+  .stat-card,
+  .gauge {
+    transition:
+      transform var(--motion-dur-fast) var(--motion-ease-out),
+      box-shadow var(--motion-dur-fast) var(--motion-ease-out),
+      border-color var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  .stat-card__icon {
+    transition: transform var(--motion-dur-fast) var(--motion-ease-clamp);
+  }
+
+  @media (hover: hover) {
+    .stat-card:hover,
+    .gauge:hover {
+      transform: translate(-2px, -2px);
+      box-shadow: 4px 4px 0 var(--poster-ink);
+    }
+
+    .stat-card:hover .stat-card__icon {
+      transform: scale(1.08) rotate(-4deg);
+    }
+  }
+
+  .stat-card:active,
+  .gauge:active {
+    transform: translate(0, 0);
+    box-shadow: 1px 1px 0 var(--poster-ink);
+  }
+
+  .wo,
+  .panel-raised,
+  .ticket-item,
+  .board-row {
+    transition:
+      transform var(--motion-dur-fast) var(--motion-ease-out),
+      box-shadow var(--motion-dur-fast) var(--motion-ease-out),
+      border-color var(--motion-dur-fast) var(--motion-ease-out),
+      background-color var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  @media (hover: hover) {
+    .wo:hover,
+    .ticket-item:hover {
+      transform: translate(-2px, -2px);
+      box-shadow: 4px 4px 0 var(--poster-ink);
+    }
+
+    .board-row:hover {
+      transform: translateX(3px);
+    }
+  }
+
+  .wo:active,
+  .ticket-item:active {
+    transform: translate(0, 0);
+    box-shadow: 1px 1px 0 var(--poster-ink);
+  }
+
+  /* 榜单标尺条：进场扫满 + 实时变更平滑伸缩 */
+  .ruler__fill {
+    transform-origin: left center;
+    animation: hg-scale-x 540ms var(--motion-ease-out) 120ms both;
+    transition: width 420ms var(--motion-ease-out);
+  }
+
+  /* 抽奖徽章与状态胶囊 */
+  .lottery-prize-emblem {
+    transition:
+      transform var(--motion-dur-fast) var(--motion-ease-out),
+      box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  .lottery-prize-emblem svg {
+    transition: transform var(--motion-dur-base) var(--motion-ease-clamp);
+  }
+
+  @media (hover: hover) {
+    .lottery-prize-emblem:hover {
+      transform: translate(-2px, -2px);
+      box-shadow: 4px 4px 0 var(--primary);
+    }
+
+    .lottery-prize-emblem:hover svg {
+      transform: translateY(-3px) scale(1.1);
+    }
+  }
+
+  .lottery-joined-pill {
+    animation: stamp-in 260ms var(--motion-ease-back) both;
+  }
+
+  /* 空态进场 */
+  .empty-state {
+    animation: hg-rise-in 340ms var(--motion-ease-out) both;
+  }
+
+  .empty-state .ticks {
+    transform-origin: center;
+    animation: hg-scale-x 420ms var(--motion-ease-out) 120ms both;
+  }
+
+  /* ── 5. 全站 Naive UI 交互控件与弹层 ────────────────────────────── */
+  .n-button {
+    transition:
+      transform var(--motion-dur-press) var(--motion-ease-out),
+      box-shadow var(--motion-dur-fast) var(--motion-ease-out),
+      background-color var(--motion-dur-fast) var(--motion-ease-out),
+      border-color var(--motion-dur-fast) var(--motion-ease-out),
+      color var(--motion-dur-fast) var(--motion-ease-out) !important;
+  }
+
+  .n-button svg {
+    transition: transform var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  @media (hover: hover) {
+    .n-button:not(.n-button--disabled):hover {
+      transform: translateY(-1px);
+    }
+
+    .n-button--primary-type:not(.n-button--disabled):hover {
+      transform: translate(-2px, -2px);
+      box-shadow: 3px 3px 0 var(--poster-ink);
+    }
+
+    .n-button:not(.n-button--disabled):hover svg {
+      transform: translateX(1px) scale(1.06);
+    }
+  }
+
+  .n-button:not(.n-button--disabled):active {
+    transform: translate(1px, 1px) !important;
+    box-shadow: none !important;
+  }
+
+  /* 模式单选按钮组 */
+  .n-radio-button {
+    transition:
+      background-color var(--motion-dur-fast) var(--motion-ease-out),
+      color var(--motion-dur-fast) var(--motion-ease-out),
+      border-color var(--motion-dur-fast) var(--motion-ease-out),
+      transform var(--motion-dur-press) var(--motion-ease-out) !important;
+  }
+
+  .n-radio-button:active {
+    transform: scale(0.97);
+  }
+
+  /* 上传拖拽区：悬停图标起飞 + 边框压实 */
+  .n-upload-dragger {
+    transition:
+      border-color var(--motion-dur-fast) var(--motion-ease-out),
+      background-color var(--motion-dur-fast) var(--motion-ease-out),
+      box-shadow var(--motion-dur-fast) var(--motion-ease-out),
+      transform var(--motion-dur-fast) var(--motion-ease-out) !important;
+  }
+
+  .n-upload-dragger .grid,
+  .n-upload-dragger svg {
+    transition:
+      transform var(--motion-dur-base) var(--motion-ease-clamp),
+      box-shadow var(--motion-dur-fast) var(--motion-ease-out);
+  }
+
+  @media (hover: hover) {
+    .n-upload-dragger:hover {
+      border-style: solid !important;
+      border-color: var(--poster-ink) !important;
+      box-shadow: 5px 5px 0 var(--poster-ink);
+      transform: translate(-2px, -2px);
+    }
+
+    .n-upload-dragger:hover .grid {
+      transform: translateY(-4px) scale(1.06);
+      box-shadow: 3px 3px 0 var(--poster-ink);
+    }
+  }
+
+  /* 输入框 / 选择器悬停反馈 */
+  .n-input,
+  .n-base-selection {
+    transition: border-color var(--motion-dur-fast) var(--motion-ease-out) !important;
+  }
+
+  /* 复选框 / 开关弹性咬合 */
+  .n-checkbox-box,
+  .n-switch__button {
+    transition:
+      transform var(--motion-dur-base) var(--motion-ease-clamp),
+      background-color var(--motion-dur-fast) var(--motion-ease-out),
+      border-color var(--motion-dur-fast) var(--motion-ease-out) !important;
+  }
+
+  /* 页签面板切入 */
+  .n-tab-pane {
+    animation: hg-rise-in 220ms var(--motion-ease-out) both;
+  }
+
+  /* 下拉菜单 / 弹出层进场与悬停滑移 */
+  .n-dropdown-menu,
+  .n-popover,
+  .n-popover-shared {
+    animation: hg-pop-in 170ms var(--motion-ease-out) both;
+  }
+
+  .n-dropdown-option-body {
+    transition:
+      background-color var(--motion-dur-fast) var(--motion-ease-out),
+      transform var(--motion-dur-fast) var(--motion-ease-out) !important;
+  }
+
+  @media (hover: hover) {
+    .n-dropdown-option-body:hover {
+      transform: translateX(3px);
+    }
+  }
+
+  /* Toast 顶部落入 */
+  .n-message {
+    animation: hg-toast-in 220ms var(--motion-ease-out) both;
+  }
+
+  /* 表格行、分页、标签、提示条 */
+  .n-data-table-tr {
+    transition: background-color var(--motion-dur-fast) var(--motion-ease-out) !important;
+  }
+
+  .n-pagination-item,
+  .n-tag,
+  .status-tag {
+    transition:
+      transform var(--motion-dur-press) var(--motion-ease-out),
+      background-color var(--motion-dur-fast) var(--motion-ease-out),
+      border-color var(--motion-dur-fast) var(--motion-ease-out),
+      color var(--motion-dur-fast) var(--motion-ease-out) !important;
+  }
+
+  .n-pagination-item:active {
+    transform: scale(0.94);
+  }
+
+  .n-alert {
+    animation: hg-wipe-right 280ms var(--motion-ease-out) both;
+  }
+
+  /* ── 6. 公共终端关键帧 ────────────────────────────────────────── */
+  @keyframes hg-block-wipe {
+    from {
+      opacity: 0;
+      clip-path: polygon(0 0, 0 0, -18px 100%, 0 100%);
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes hg-wipe-right {
+    from {
+      opacity: 0;
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      opacity: 1;
+      clip-path: inset(0 0 0 0);
+    }
+  }
+
+  @keyframes hg-slide-right {
+    from {
+      opacity: 0;
+      transform: translate3d(-12px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes hg-rise-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes hg-scale-x {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes hg-pop-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 6px, 0) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes hg-toast-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, -14px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
