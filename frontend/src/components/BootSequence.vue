@@ -30,7 +30,7 @@ const props = withDefaults(
     /** 每行的字间节奏（ms）。 */
     typeMs?: number
   }>(),
-  { target: 'STUDENT', typeMs: 18 },
+  { target: 'STUDENT', typeMs: 13 },
 )
 
 const emit = defineEmits<{ done: [] }>()
@@ -44,7 +44,7 @@ const LINES = [
 ] as const
 
 /** 每一行停留多久再起下一行（等上一行打完 + 一口气）。 */
-const LINE_GAP_MS = 90
+const LINE_GAP_MS = 65
 
 /** 硬上限：超过它无条件放行。四行满打满算不到 2s，3s 是"一定出了事"。 */
 const HARD_LIMIT_MS = 3000
@@ -76,7 +76,7 @@ function finish(): void {
     handoff = undefined
     visible.value = false
     emit('done')
-  }, 220)
+  }, 160)
 }
 
 /** 逐字打一行。**链式 setTimeout** 而不是 setInterval：页面被挂起时不积压回调，
@@ -99,7 +99,7 @@ function typeLine(index: number): void {
       if (next < LINES.length) {
         timers.push(setTimeout(() => typeLine(next), LINE_GAP_MS))
       } else {
-        timers.push(setTimeout(finish, 260))
+        timers.push(setTimeout(finish, 180))
       }
     }
   }
@@ -126,7 +126,7 @@ onMounted(() => {
     return
   }
   visible.value = true
-  timers.push(setTimeout(() => typeLine(0), 160))
+  timers.push(setTimeout(() => typeLine(0), 100))
   timers.push(setTimeout(finish, HARD_LIMIT_MS))
 })
 

@@ -1968,6 +1968,11 @@
     justify-content: space-between;
   }
 
+  .post__head .readout,
+  .post__foot .readout {
+    color: rgb(255 255 255 / 0.62);
+  }
+
   .post__head {
     top: 20px;
   }
@@ -2633,9 +2638,9 @@
   .route-veil__blade {
     position: absolute;
     left: -9%;
-    top: calc(var(--blade-i) * 100% / var(--veil-blades));
+    top: calc(var(--blade-i) * 100% / var(--veil-blades) - 1px);
     width: 118%;
-    height: calc(100% / var(--veil-blades) + 1px);
+    height: calc(100% / var(--veil-blades) + 3px);
     background-color: var(--veil-mat);
     background-image:
       linear-gradient(var(--veil-grid) 1px, transparent 1px),
@@ -2702,8 +2707,7 @@
     background: linear-gradient(
       to right,
       var(--veil-hairline) 0 1px,
-      var(--primary) 1px 11px,
-      var(--scan-line, var(--secondary)) 11px 12px,
+      var(--primary) 1px 12px,
       var(--veil-edge-core) 12px 14px
     );
     opacity: calc((1 + var(--veil-dir)) / 2);
@@ -2714,8 +2718,7 @@
     background: linear-gradient(
       to left,
       var(--veil-hairline) 0 1px,
-      var(--primary) 1px 11px,
-      var(--scan-line, var(--secondary)) 11px 12px,
+      var(--primary) 1px 12px,
       var(--veil-edge-core) 12px 14px
     );
     opacity: calc((1 - var(--veil-dir)) / 2);
@@ -3795,12 +3798,12 @@
 .n-modal.n-dialog::before {
   position: absolute;
   top: 0;
-  right: 22px;
-  left: 22px;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--accent-text), var(--secondary), transparent);
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--poster-ink) 0 18%, var(--primary) 18% 82%, var(--poster-ink) 82% 100%);
   content: '';
-  opacity: 0.85;
+  opacity: 1;
   pointer-events: none;
 }
 
@@ -4875,7 +4878,7 @@
   z-index: 3;
   width: 9px;
   height: 9px;
-  border: 0 solid var(--accent-text);
+  border: 0 solid var(--poster-ink);
   content: '';
   opacity: 0;
   pointer-events: none;
@@ -4917,7 +4920,7 @@
 .fade-in-scale-up-transition-enter-from.n-modal,
 .fade-in-scale-up-transition-enter-from.n-dialog {
   opacity: 0 !important;
-  transform: translate3d(0, 16px, 0) !important;
+  transform: translate3d(0, 12px, 0) scale(0.985) !important;
 }
 
 .fade-in-scale-up-transition-enter-active.n-modal,
