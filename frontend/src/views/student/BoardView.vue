@@ -333,23 +333,26 @@ onMounted(load)
             :data-rank="entry.rank"
             :style="
               entry.is_me
-                ? { backgroundColor: 'var(--muted)', outline: '1px solid var(--accent-text)' }
+                ? { backgroundColor: 'var(--accent-tint-solid)', outline: '2px solid var(--poster-ink)' }
                 : undefined
             "
           >
-            <!-- 前三名用古铜，其余名次用三级墨：名次是**要读的数**，四级墨压在纸底上
-                 不到 3:1，第四名以后就成了认不出的一团灰。 -->
+            <!-- 前三名用纯黑墨色，其余名次用三级墨，贴合海报高对比层级。 -->
             <span
               class="tnum font-heading w-5 shrink-0 text-center text-sm font-bold"
               data-rank-no
-              :style="{ color: entry.rank <= 3 ? 'var(--accent-text)' : 'var(--text-tertiary)' }"
+              :style="{ color: entry.rank <= 3 ? 'var(--poster-ink)' : 'var(--text-tertiary)' }"
             >
               {{ entry.rank }}
             </span>
             <div class="min-w-0 flex-1">
               <div class="truncate text-sm font-semibold">
                 {{ entry.nickname }}
-                <span v-if="entry.is_me" class="tech-label ml-1 tech-label--cn text-xs" style="color: var(--accent-text)">你</span>
+                <span
+                  v-if="entry.is_me"
+                  class="tech-label ml-1.5 inline-block px-1.5 py-0.5 tech-label--cn text-2xs font-bold"
+                  style="background-color: var(--primary); color: var(--poster-ink)"
+                >你</span>
               </div>
               <!-- 尺条：填充与轨道各画一层同相位的刻度，所以看到的是"同一把尺子
                    被填满了多少"。纯色彩条只会让人读成"某个比例"，带刻度才读得出"多少单"。 -->

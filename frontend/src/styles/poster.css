@@ -118,6 +118,13 @@
   color: var(--poster-ink) !important;
 }
 
+/* 顶栏角色徽标：融入黑黄体系，避免薄荷青在纯黑顶栏上跳戏 */
+[data-shell='student'] > header .n-button .tech-label {
+  background-color: rgb(255 255 255 / 0.12) !important;
+  color: var(--poster-on) !important;
+  border: 1px solid rgb(255 255 255 / 0.22);
+}
+
 /* ── 学生端窄屏底部导航：同色墨条，上下呼应 ─────────────────────── */
 [data-shell='student'] > nav.fixed {
   background-color: var(--poster-ink) !important;
@@ -413,13 +420,9 @@
   color: var(--poster-on);
 }
 
+.stat-card::before,
 .stat-card--accent::before {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    rgb(255 214 10 / 0.55) 0 1px,
-    transparent 1px 8px
-  ) !important;
-  border-right-color: rgb(255 255 255 / 0.12);
+  display: none !important;
 }
 
 .stat-card__icon {
@@ -847,9 +850,9 @@
   color: var(--poster-on) !important;
 }
 
-.login-card > div:first-child .tech-label:last-child {
-  background-color: rgb(94 234 212 / 0.14) !important;
-  color: #5eead4 !important;
+.login-card > div:first-child .login-status-pill[data-online='on'] {
+  background-color: rgb(255 214 10 / 0.16) !important;
+  color: var(--primary) !important;
 }
 
 /* 替换原来歪斜的黄衬板为平直锐利的墨色错位影板 */
@@ -914,10 +917,118 @@
   }
 }
 
-/* ── 手机登录首屏：顺着斜切边缘投硬影（drop-shadow 跟随 clip-path）── */
+/* ── 抽奖页：海报奖品徽章与参与状态芯片 ────────────────────────── */
+.lottery-prize-emblem {
+  border: 1.5px solid var(--poster-ink);
+  background-color: var(--poster-ink);
+  background-image: radial-gradient(circle, rgb(255 255 255 / 0.16) 1px, transparent 1.3px);
+  background-size: 8px 8px;
+  color: var(--primary);
+}
+
+.lottery-prize-emblem__code {
+  color: var(--poster-on);
+  font-family: var(--stack-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.lottery-joined-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  background-color: var(--poster-ink);
+  color: var(--primary);
+  font-family: var(--stack-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+/* ── 移动端下单方式栏：390px 窄屏紧致排布，尽量不折出孤立单按钮 ─── */
+@media (max-width: 639px) {
+  .upload-mode-bar .n-radio-button {
+    padding-right: 10px !important;
+    padding-left: 10px !important;
+  }
+}
+
+/* ── 手机登录首屏：与桌面端统一为黑白黄工业海报语言 ──────────────── */
 @media (max-width: 1023px) {
+  .login-mobile-masthead {
+    margin: -20px -16px 0;
+    padding: 14px 16px;
+    background: var(--poster-ink);
+    border-top: none;
+    border-bottom: 3px solid var(--primary);
+    color: var(--poster-on);
+  }
+
+  .login-mobile-brand__mark {
+    clip-path: none;
+    background: var(--primary);
+    color: var(--poster-ink);
+  }
+
+  .login-mobile-brand__name strong {
+    color: var(--poster-on);
+  }
+
+  .login-mobile-brand__name > span,
+  .login-mobile-edition {
+    color: var(--poster-dim);
+    border-color: var(--poster-line);
+  }
+
+  .login-mobile-kicker > span:first-child {
+    padding: 2px 8px;
+    background: var(--poster-ink);
+    color: var(--primary);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+  }
+
+  .login-mobile-kicker > span:first-child::before {
+    display: none;
+  }
+
+  .login-mobile-greeting {
+    color: var(--poster-ink);
+    font-weight: 700;
+  }
+
   .login-mobile-cta {
     filter: drop-shadow(5px 5px 0 var(--poster-ink));
+  }
+
+  .login-mobile-flow__code {
+    display: inline-grid;
+    width: 34px;
+    height: 30px;
+    place-items: center;
+    background: var(--poster-ink);
+    color: var(--primary);
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .login-mobile-student-note {
+    background: var(--card);
+    padding: 14px 14px 14px 16px;
+    border: 1px solid var(--poster-ink);
+    border-left: 4px solid var(--poster-ink);
+  }
+
+  .login-mobile-student-note__label {
+    display: inline-block;
+    padding: 2px 7px;
+    background: var(--primary);
+    color: var(--poster-ink);
+  }
+
+  .login-mobile-share {
+    color: var(--poster-ink);
   }
 }
 

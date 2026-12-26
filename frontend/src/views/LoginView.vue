@@ -17,7 +17,6 @@ import {
 } from 'naive-ui'
 import { useRoute, useRouter } from 'vue-router'
 import AuditRequestDialog from '@/components/AuditRequestDialog.vue'
-import BlueprintSheet from '@/components/BlueprintSheet.vue'
 import ForgotPasswordDialog from '@/components/ForgotPasswordDialog.vue'
 import { ApiError } from '@/api/client'
 import BotHintCard from '@/components/BotHintCard.vue'
@@ -506,9 +505,6 @@ onMounted(async () => {
 </script>
 
 <template>
-  <!-- 图纸底图：整页那么大，框住四边，内容浮在它上面。
-       它是 position:absolute 的，所以这一层容器必须是 relative（下面的 relative 不能删）。 -->
-  <BlueprintSheet class="lg:hidden" />
   <!-- 左缘竖排巨字：纸上的「另一层版」。9% 墨，允许与图纸笔画相交（两层都是装饰）。 -->
   <span class="login-rail-ghost hidden" aria-hidden="true">NEKO PRINT</span>
   <!-- min-h-dvh 而不是 min-h-full：min-h-full 是 min-height:100%，而它的父链上
@@ -647,8 +643,8 @@ onMounted(async () => {
             <g stroke="var(--foreground)" stroke-width="1.2" vector-effect="non-scaling-stroke">
               <path d="M39 99h34M39 106h25" />
             </g>
-            <circle cx="85" cy="59" r="3" fill="var(--secondary)" />
-            <g stroke="var(--secondary)" stroke-width="1.5" vector-effect="non-scaling-stroke">
+            <circle cx="85" cy="59" r="3" fill="var(--primary)" />
+            <g stroke="var(--poster-ink)" stroke-width="1.5" vector-effect="non-scaling-stroke">
               <path d="M5 42V29h13M99 29h8v13M5 116v13h13M99 129h8v-13" />
             </g>
             <path d="M45 115h22" stroke="var(--foreground)" stroke-width="2" />
@@ -749,7 +745,8 @@ onMounted(async () => {
           <!-- 服务状态：直接打后端的 /hello，让用户一眼看出是不是服务没起来。
                它属于铭牌行：这是"终端"自己的状态，不是表单的一部分。 -->
           <span
-            class="tech-label inline-flex items-center gap-1.5 px-2 py-0.5 tech-label--cn text-xs"
+            class="login-status-pill tech-label inline-flex items-center gap-1.5 px-2 py-0.5 tech-label--cn text-xs"
+            :data-online="online === false ? 'off' : 'on'"
             :style="{
               color: online === false ? 'var(--err)' : 'var(--secondary)',
               backgroundColor: online === false ? 'var(--err-bg)' : 'var(--role-user-bg)',

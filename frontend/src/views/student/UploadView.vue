@@ -1197,14 +1197,14 @@ onMounted(async () => {
            另外两段更重，读成「这一段更特殊」。更窄的屏上三段放不进一行，
            这时拆成两行并留出间隙 —— 负边距只在并排时才成立，换行后会把第三段
            顶出左缘 1px。 -->
-      <div class="mb-4 flex flex-wrap items-center gap-2 sm:gap-0">
+      <div class="upload-mode-bar mb-4 flex flex-wrap items-center gap-2 sm:gap-0">
         <NRadioGroup v-model:value="mode" :disabled="submitting">
           <NRadioButton value="file">上传文件</NRadioButton>
           <NRadioButton value="preset" :disabled="!presets.length && !optionsLoading">
             使用预设打印服务
           </NRadioButton>
         </NRadioGroup>
-        <NButton class="!px-3.5 !font-normal sm:-ml-px" @click="go3d">
+        <NButton class="!px-2.5 !font-normal sm:-ml-px sm:!px-3.5" @click="go3d">
           <template #icon><Box :size="15" /></template>
           3D 打印
           <span class="tech-label ml-1 text-xs" style="color: var(--accent-text)">NEW</span>
