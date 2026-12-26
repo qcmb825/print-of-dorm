@@ -386,6 +386,7 @@ async function submitLogin(): Promise<void> {
   submitting.value = true
   try {
     await auth.login(loginForm.identifier.trim(), loginForm.password)
+    message.destroyAll()
     const target = landingPath()
     // 登录成功不再走"通用回执"：这一下是整站唯一一次**上电**，
     // 让机器自报一遍（components/BootSequence.vue）比一张成功条更贴这套语言。

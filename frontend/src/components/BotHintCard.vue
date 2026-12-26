@@ -27,7 +27,7 @@
  *  「点几次之后就不再自动出现」—— 把「永久别看」做成主按钮，
  *  等于替用户做了他没想过的决定；写清楚规则，让他自己点几次。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowUpToLine, Check, QrCode } from '@lucide/vue'
 import { NButton, NModal } from 'naive-ui'
@@ -36,6 +36,7 @@ import { BOT_QR_URL, botHintApi } from '@/api/endpoints'
 import type { BotHint } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 import { whenBoot } from '@/composables/motion'
+import { useRouteVeil } from '@/composables/route-veil'
 
 const props = withDefaults(
   defineProps<{
@@ -73,9 +74,37 @@ const uploadNag = computed(() => props.staff && hint.value !== null && !hint.val
  *  弹窗，像是页面出错了。判断「该不该弹」的逻辑照旧，只是把「亮出来」这一步排到开屏之后；
  *  顺便让首页的装配（页头落字、整块入位）先走完，弹窗再落座。
  *  开屏层已经不在时它立即兑现，所以热刷新、站内跳转都不多等。 */
+const { phase: veilPhase } = useRouteVeil()
+let stopVeilWatch: (() => void) | null = null
+let unmounted = false
+
+function waitVeilIdle(): Promise<void> {
+  if (veilPhase.value === 'idle') return Promise.resolve()
+  return new Promise((resolve) => {
+    stopVeilWatch = watch(
+      veilPhase,
+      (val) => {
+        if (val === 'idle') {
+          stopVeilWatch?.()
+          stopVeilWatch = null
+          resolve()
+        }
+      },
+      { immediate: true },
+    )
+  })
+}
+
+onBeforeUnmount(() => {
+  unmounted = true
+  stopVeilWatch?.()
+  stopVeilWatch = null
+})
+
 async function show(): Promise<void> {
   await whenBoot('gone')
-  visible.value = true
+  await waitVeilIdle()
+  if (!unmounted) visible.value = true
 }
 
 onMounted(async () => {

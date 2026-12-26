@@ -351,9 +351,9 @@
    *
    * 配套的网格线与内缘发丝线因此也固定是「暗底上的浅线」，**不能复用 --border-subtle**：
    * 它在浅色主题是黑的，铺在暗面板上什么都看不见。 */
-  --veil-mat: color-mix(in srgb, var(--foreground) 90%, var(--background));
-  --veil-grid: rgb(255 255 255 / 0.06);
-  --veil-hairline: rgb(255 255 255 / 0.14);
+  --veil-mat: #080808;
+  --veil-grid: rgb(255 255 255 / 0.055);
+  --veil-hairline: rgb(255 255 255 / 0.16);
   /* 面板前缘最外那 1px 的"热核心"：整条边里最亮的一线。
      面板在两个主题下都是暗的，所以这一支也刻意不跟随主题。 */
   --veil-edge-core: rgb(255 255 255 / 0.72);
@@ -367,7 +367,7 @@
   /* 中心读数里的青色一支（英文引导行、页名代号）。**不能直接用 --secondary**：
      面板恒为暗底，而 --secondary 是 #0f766e，铺在暗面板上小字不达 WCAG AA。
      这里直接取 teal-300，与 --survey-teal 同一色相，不引入新色相。 */
-  --veil-ink-code: #5eead4;
+  --veil-ink-code: #d4d4cf;
 }
 
 
@@ -381,7 +381,7 @@
  * 尾段长的强缓动（easing.dev 的常用值）。禁止在组件里另写裸 cubic-bezier。
  */
 :root {
-  --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --motion-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* 带过冲的「落下来」：只给一次性、面积很小的东西用（状态徽标落章、括角咬合）。
@@ -442,15 +442,15 @@
    * 换场是一场有演出的机械动作（业主 2026-12-16 的决定），不再按「高频导航不该有演出」压短：
    * 屏幕正中有一行字要读，**中文字的停留时长由阅读决定，不由动画决定**。
    * 但起手必须即时 —— 点下去当帧就要有东西动（见 base.css 的 nav-signal 与换场段的闭锁）。 */
-  --motion-dur-route-leave: 250ms;
+  --motion-dur-route-leave: 200ms;
   /* 滑出：盖住之后，整块面板顺着原来的方向继续走，直到完全离屏所用的时长。
    * 它同时是内容层入场过渡的时长（两处读同一组延迟与时长），所以面板的滑出与内容层的入场
    * 在同一刻结束 —— 状态机靠这个用 @after-enter 收尾（见 base.css 的 .route-enter-active）。
    * 开屏层的出场也读这一支：同一段滑出、同一条曲线，「开机」与「切页」才读作出自同一台机器。 */
-  --motion-dur-route-enter: 420ms;
+  --motion-dur-route-enter: 340ms;
 
-  --motion-dur-route-shell-leave: 320ms;
-  --motion-dur-route-shell-enter: 500ms;
+  --motion-dur-route-shell-leave: 260ms;
+  --motion-dur-route-shell-enter: 400ms;
 
   /* 换场三拍：闸板合上来盖住 → 盖住之后的停留 → 滑出。
    *
@@ -467,13 +467,13 @@
    *
    * 空拍归零：旧页的离场曲线前段几乎不动，留空拍等于白等。 */
   --motion-dur-route-latch: 0ms;
-  --motion-dur-route-gate: 280ms;
-  --motion-dur-route-hold: 320ms;
-  --motion-dur-route-hud-out: 150ms;
+  --motion-dur-route-gate: 240ms;
+  --motion-dur-route-hold: 240ms;
+  --motion-dur-route-hud-out: 120ms;
   --motion-dur-route-latch-inline: 0ms;
-  --motion-dur-route-gate-inline: 220ms;
-  --motion-dur-route-hold-inline: 260ms;
-  --motion-dur-route-hud-out-inline: 120ms;
+  --motion-dur-route-gate-inline: 190ms;
+  --motion-dur-route-hold-inline: 180ms;
+  --motion-dur-route-hud-out-inline: 100ms;
 
   /* 减少动效下唯一保留的那一次明暗过渡（压暗一次、提亮一次，总时长是它的两倍）。
      跟换场一起收短：对前庭敏感的用户，一次全屏亮度大幅摇摆 1 秒以上，比"没有过渡"更难接受。 */
@@ -499,8 +499,8 @@
    * 环境 —— 「这台机器一直开着」的那几件慢循环。周期都在十秒以上，
    *   离三次每秒的闪阈差着两个数量级，它们是环境，不是事件。 */
   --motion-ease-clamp: cubic-bezier(0.24, 1.2, 0.32, 1);
-  --motion-ease-seat: cubic-bezier(0.2, 0.9, 0.2, 1);
-  --motion-ease-feed: cubic-bezier(0.65, 0, 0.2, 1);
+  --motion-ease-seat: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-feed: cubic-bezier(0.76, 0, 0.24, 1);
   /* 揭页：面板滑出去时，尾边从屏外扫到屏幕中线只占滑出时长的一成左右。新页的淡入若也走
      ease-out，那一刻它才到四成多 —— 尾边后面露出来的是一张半透明的新页，要等面板走远了才坐实，
      读作「页面在淡入」而不是「板被抽走、纸原来就在下面」。这一支在头一成时间里就走到九成多、
@@ -512,10 +512,10 @@
   --motion-dur-lock: 140ms;
   --motion-dur-clamp: 320ms;
   --motion-dur-sheen: 520ms;
-  --motion-dur-assembly: 1250ms;
+  --motion-dur-assembly: 960ms;
 
-  --motion-step: 34ms;
-  --motion-step-assembly: 46ms;
+  --motion-step: 28ms;
+  --motion-step-assembly: 36ms;
 
   --motion-dur-sweep: 11s;
   --motion-dur-sighting: 80s;
@@ -523,8 +523,8 @@
   --motion-dur-draw: 2200ms;
   /* 装配与交互里几种动作各自的时长，以及两种慢循环的周期。装配内部的先后
      不另设令牌：全部是 --motion-step-assembly 的整数或半数倍，改步进整段节拍一起变。 */
-  --motion-dur-rack: 440ms;
-  --motion-dur-rise: 420ms;
+  --motion-dur-rack: 360ms;
+  --motion-dur-rise: 340ms;
   --motion-dur-line: 520ms;
   --motion-dur-strike: 40ms;
   --motion-step-path: 90ms;

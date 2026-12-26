@@ -101,7 +101,7 @@
 
 [data-shell='student'] > header .nav-slider,
 [data-shell='staff'] > aside .nav-slider {
-  background-color: var(--poster-on);
+  display: none;
 }
 
 /* 学生端顶栏的账号按钮：黄底墨字头像 + 浅色昵称 */
@@ -142,6 +142,7 @@
 }
 
 [data-shell='student'] > nav.fixed .nav-slider {
+  height: 3px;
   background-color: var(--primary);
 }
 
@@ -1034,16 +1035,16 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .poster__plate::before {
-    animation: poster-plate-in 720ms var(--motion-ease-feed) both;
+    animation: poster-plate-in 540ms var(--motion-ease-out) both;
   }
 
   .poster__giant-a,
   .poster__giant-b {
-    animation: poster-rise 820ms var(--motion-ease-seat) both;
+    animation: poster-rise 600ms var(--motion-ease-seat) both;
   }
 
   .poster__giant-b {
-    animation-delay: 90ms;
+    animation-delay: 75ms;
   }
 }
 
@@ -1057,5 +1058,34 @@
   from {
     opacity: 0;
     translate: 0 0.18em;
+  }
+}
+
+/* ── 弹窗与下拉菜单：不透明海报色块终端框 ────────────────────────── */
+.n-modal.n-card,
+.n-modal.n-dialog {
+  background-color: var(--card) !important;
+  border: 2px solid var(--poster-ink) !important;
+  box-shadow: 6px 6px 0 var(--poster-ink) !important;
+}
+
+.n-dropdown-menu {
+  border: 1.5px solid var(--poster-ink) !important;
+  box-shadow: 4px 4px 0 var(--poster-ink) !important;
+}
+
+/* ── 导航与卡片微交互：利落机械按压反馈 ──────────────────────────── */
+[data-shell='student'] > header .nav-link,
+[data-shell='staff'] > aside .nav-link {
+  transition:
+    background-color var(--motion-dur-fast) var(--motion-ease-out),
+    color var(--motion-dur-fast) var(--motion-ease-out),
+    transform var(--motion-dur-press) var(--motion-ease-out);
+}
+
+@media (hover: hover) {
+  [data-shell='student'] > header .nav-link:not(.nav-link--active):active,
+  [data-shell='staff'] > aside .nav-link:not(.nav-link--active):active {
+    transform: translateY(1px);
   }
 }
