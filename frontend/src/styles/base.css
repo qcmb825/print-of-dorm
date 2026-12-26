@@ -736,37 +736,6 @@
    * ② 坐标格：一道很淡的暖光每隔十几秒横扫一遍 —— 扫描仪走纸的那一下；
    * ③ 照准环：一根指针在很小的角度里来回照准；
    * ④ 幽灵字：新页露出来的时候从右下角浮上来（闭锁那一段它先退下去，见 @layer 之后的 decor-drift）。 */
-  .contour-field path[pathLength] {
-    stroke-dasharray: 1;
-  }
-
-  :root[data-boot='ready'] .contour-field path {
-    animation: contour-draw var(--motion-dur-draw) var(--motion-ease-out)
-      calc(var(--path-i, 0) * var(--motion-step-path)) both;
-  }
-
-  .contour-field {
-    animation: terrain-drift var(--motion-dur-terrain) ease-in-out infinite alternate;
-  }
-
-  /* 每条路径的长度归一成 1（pathLength），描线才能按「画了几成」而不是按真实弧长来排。 */
-  @keyframes contour-draw {
-    from {
-      stroke-dashoffset: 1;
-    }
-    to {
-      stroke-dashoffset: 0;
-    }
-  }
-
-  @keyframes terrain-drift {
-    from {
-      transform: translate3d(0, 0, 0);
-    }
-    to {
-      transform: translate3d(-10px, 6px, 0);
-    }
-  }
 
   .decor-layer__grid::after {
     position: absolute;
@@ -793,25 +762,6 @@
     }
   }
 
-  .decor-layer__needle {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 1px;
-    height: 46%;
-    background: linear-gradient(to top, transparent, var(--contour-major));
-    transform-origin: 50% 100%;
-    animation: compass-sighting var(--motion-dur-sighting) ease-in-out infinite alternate;
-  }
-
-  @keyframes compass-sighting {
-    from {
-      transform: translate(-50%, -100%) rotate(-38deg);
-    }
-    to {
-      transform: translate(-50%, -100%) rotate(22deg);
-    }
-  }
 
   :root[data-veil-phase='in'] .watermark {
     animation: decor-rise var(--motion-dur-slow) var(--motion-ease-out)
@@ -918,90 +868,6 @@
     display: none;
   }
 
-  /* 等高线地形：勘测母题的主纹理。两座山的闭合等高线（离线生成的静态 SVG，
-   * 见 ContourField.vue），铺在坐标格之下 —— 格是「仪器」，山是「被测的对象」。
-   * 登录页（guest）不显示坐标格，但保留等高线：窄屏设备看不到图纸底图时，
-   * 地形就是这页唯一的母题资产，不能再撤。 */
-  .decor-layer__contours {
-    position: absolute;
-    inset: -6% -4%;
-  }
-
-  .contour-field {
-    width: 100%;
-    height: 100%;
-    fill: none;
-    stroke: var(--contour-line);
-    stroke-width: 1;
-    vector-effect: non-scaling-stroke;
-  }
-
-  /* 计曲线：测绘图里每几条加粗的那一根，读「大势」用的 */
-  .contour-field__major {
-    stroke: var(--contour-major);
-    stroke-width: 1.5;
-  }
-
-  /* 照准环：视口左下角的一件大尺度仪器（与登录页图纸的罗盘同语汇）。
-   * 双环 + 十字照准线 + 中心点，全部细发丝；它大部分面积被侧栏与内容面
-   * 盖住（这一层在所有内容之下），可见的是伸进页边的那几段弧 ——
-   * 「图纸外还有一台没画完的仪器」。古铜 22%（与计曲线同档）：
-   * 低于它就是底噪，高于它就抢边框。 */
-  .decor-layer__compass {
-    position: absolute;
-    /* 位置是权衡过的（2026-11-23）：侧栏纵向 130~660px 全是导航文字，
-       任何「在侧栏可见」的圆环都会从某几行文字后面经过 —— 刻度弧过导航文字
-       与等高线过导航文字是同一性质（细发丝、22% 古铜、文字本身是 66% 墨），
-       业主要求背景更丰富时明确接受这一点（纹理压文字红线的第二个例外，
-       不扩编到内容区）。若想完全避开文字：bottom 改 -48vmin，
-       环就几乎整台沉到屏外（已实测，业主认为那样等于没有）。 */
-    bottom: -34vmin;
-    left: -30vmin;
-    width: 88vmin;
-    height: 88vmin;
-    border: 1px solid var(--contour-major);
-    border-radius: 50%;
-    background-image:
-      radial-gradient(circle, var(--contour-major) 2px, transparent 2.6px),
-      linear-gradient(var(--contour-major) 1px, transparent 1px),
-      linear-gradient(90deg, var(--contour-major) 1px, transparent 1px);
-    background-repeat: no-repeat;
-    background-position: center;
-    background-size:
-      100% 100%,
-      34% 1px,
-      1px 34%;
-  }
-
-  /* 内环：外径的 62%，与外环同圆心。 */
-  .decor-layer__compass::after {
-    position: absolute;
-    inset: 19%;
-    border: 1px solid var(--contour-line);
-    border-radius: 50%;
-    content: '';
-  }
-
-  /* 刻度环：repeating-conic-gradient 画 40 根角刻度（9° 一根），
-     再用径向 mask 裁成细环 —— 没有这一圈，双环读作「一个圆」，
-     有了它才读作「一台仪器的度盘」。 */
-  .decor-layer__compass::before {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: repeating-conic-gradient(
-      var(--contour-major) 0 0.6deg,
-      transparent 0.6deg 9deg
-    );
-    content: '';
-    mask-image: radial-gradient(circle, transparent 69%, #000 69.4% 70.4%, transparent 70.8%);
-    -webkit-mask-image: radial-gradient(circle, transparent 69%, #000 69.4% 70.4%, transparent 70.8%);
-  }
-
-  /* 登录页有自己的图纸底图（含罗盘），照准环让位 —— 一页只有一台仪器。 */
-  .decor-layer[data-guest] .decor-layer__compass {
-    display: none;
-  }
 
   .decor-layer__grid {
     position: absolute;
@@ -1088,13 +954,6 @@
    * 给一大片纯色一个方向感与材质。 */
   .sheet {
     background-color: var(--background);
-    /* 两层底：像元栅格在最上（它必须逐格平铺，所以要给 background-size），
-       背光渐变在下面（单张铺满，size 给 auto）。 */
-    background-image:
-      radial-gradient(var(--raster-dot) 0.5px, transparent 0.6px),
-      var(--surface-sheen);
-    background-size: 4px 4px, auto;
-    background-position: 0 0, 0 0;
   }
 
   /* ══ 图纸底图（登录页）═══════════════════════════════════════════
@@ -1239,17 +1098,22 @@
     right: -0.06em;
     bottom: -0.1em;
     font-family: var(--stack-heading);
-    font-size: clamp(130px, 17vw, 320px);
+    font-size: clamp(150px, 20vw, 380px);
     font-weight: 700;
     line-height: 0.78;
     letter-spacing: -0.05em;
     text-transform: uppercase;
     white-space: nowrap;
-    /* 琥珀回声：12% 的琥珀叠在暖纸上是一层温度而不是一块颜色 ——
-       字可以大到场场都在，但不能大到压过内容。 */
-    color: color-mix(in srgb, var(--endfield-amber) 12%, transparent);
+    color: transparent;
+    -webkit-text-stroke: 1.5px rgb(12 12 13 / 0.1);
     user-select: none;
     pointer-events: none;
+  }
+
+  @media (max-resolution: 1.25dppx) {
+    .watermark {
+      -webkit-text-stroke: 1px rgb(12 12 13 / 0.13);
+    }
   }
 
   /* 窄屏：右下角这一角被底部标签栏占了，编号的**下半截会被栏切掉** ——
@@ -5170,15 +5034,8 @@
     display: none !important;
   }
 
-  /* 环境遥测：慢循环与描线全部撤掉，地形、坐标格、照准环停在各自的静止样式上。 */
-  :root[data-boot='ready'] .contour-field path,
-  .contour-field,
-  .decor-layer__grid::after,
-  .decor-layer__needle {
+  /* 环境遥测：坐标格扫光停在静止样式上。 */
+  .decor-layer__grid::after {
     animation: none !important;
-  }
-
-  :root[data-boot='ready'] .contour-field path {
-    stroke-dashoffset: 0 !important;
   }
 }
